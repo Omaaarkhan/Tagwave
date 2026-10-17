@@ -1,0 +1,81 @@
+import Foundation
+
+let appName = "TagForge"
+
+let supportedExtensions: Set<String> = [
+    "mp3", "mp4", "m4a", "m4b", "m4v", "mka", "mkv", "flac", "ogg", "oga", "opus",
+    "aif", "aiff", "dsf", "mpc", "wv", "wav", "webm", "wma"
+]
+
+/// Fields every item carries (empty string when absent), in inspector order.
+let commonFields = [
+    "title", "artist", "album", "album_artist", "date", "genre", "track", "disc",
+    "composer", "comment", "bpm", "grouping", "copyright", "publisher", "encoded_by"
+]
+
+/// Fields shown at the top of the inspector. The rest live under "More fields".
+let primaryFields = ["title", "artist", "album", "album_artist", "date", "genre"]
+let secondaryFields = ["composer", "comment", "bpm", "grouping", "copyright", "publisher", "encoded_by"]
+
+/// Fields offered in tool sheets (replace, case conversion, tag to tag).
+let editableTextFields = ["title", "artist", "album", "album_artist", "genre", "composer", "comment", "grouping", "publisher", "copyright"]
+
+let coverTypeNames = [
+    "Other", "32x32 pixels file icon", "Other file icon", "Cover (front)", "Cover (back)",
+    "Leaflet page", "Media", "Lead artist", "Artist", "Conductor", "Band", "Composer",
+    "Lyricist", "Recording location", "During recording", "During performance",
+    "Movie/video screen capture", "Illustration", "Band/artist logotype", "Publisher/studio logotype"
+]
+
+func displayName(_ field: String) -> String {
+    switch field {
+    case "album_artist": return "Album artist"
+    case "date": return "Year"
+    case "track": return "Track"
+    case "disc": return "Disc"
+    case "bpm": return "BPM"
+    case "encoded_by": return "Encoded by"
+    case "sample_rate": return "Sample rate"
+    case "filename": return "Filename"
+    case "duration": return "Time"
+    default:
+        let spaced = field.replacingOccurrences(of: "_", with: " ")
+        return spaced.prefix(1).uppercased() + spaced.dropFirst()
+    }
+}
+
+func normalizeKey(_ key: String) -> String {
+    let lowered = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let collapsed = lowered.replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
+    switch collapsed {
+    case "albumartist", "album_artist": return "album_artist"
+    case "tracknumber": return "track"
+    case "discnumber", "disk": return "disc"
+    case "year": return "date"
+    case "description", "comments": return "comment"
+    case "encodedby": return "encoded_by"
+    case "tbpm": return "bpm"
+    default: return collapsed
+    }
+}
+
+/// Splits "3/12" into ("3", "12"). Either side may be empty.
+func splitNumberPair(_ value: String) -> (number: String, total: String) {
+    let parts = value.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+    let number = parts.first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+    let total = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespaces) : ""
+    return (number, total)
+}
+
+func joinNumberPair(number: String, total: String) -> String {
+    let n = number.trimmingCharacters(in: .whitespaces)
+    let t = total.trimmingCharacters(in: .whitespaces)
+    if t.isEmpty { return n }
+    return "\(n)/\(t)"
+}
+
+/// Leading integer of a value such as "03/12" or "A1". Returns nil when there is none.
+func leadingInt(_ value: String) -> Int? {
+    let digits = value.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }
+    return Int(digits)
+}

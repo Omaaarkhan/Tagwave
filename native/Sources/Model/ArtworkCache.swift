@@ -1,0 +1,108 @@
+import AppKit
+import Foundation
+import ImageIO
+
+/// Limits how many ffmpeg artwork extractions run at once.
+actor AsyncLimiter {
+    private let limit: Int
+    private var running = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int) { self.limit = limit }
+
+    func acquire() async {
+        if running < limit {
+            running += 1
+            return
+        }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            running -= 1
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+}
+
+/// Loads embedded artwork on demand and caches full images, thumbnails and tint colours.
+@MainActor
+final class ArtworkCache {
+    static let shared = ArtworkCache()
+
+    private let images = NSCache<NSString, NSImage>()
+    private let colors = NSCache<NSString, NSColor>()
+    private var inflight: [String: Task<NSImage?, Never>] = [:]
+    private let limiter = AsyncLimiter(limit: 4)
+
+    private init() {
+        images.countLimit = 400
+    }
+
+    private func key(_ item: AudioItem, thumbnail: Bool) -> String {
+        "\(item.id.uuidString)-\(item.artworkRevision)-\(thumbnail ? "t" : "f")"
+    }
+
+    func cachedImage(for item: AudioItem, thumbnail: Bool) -> NSImage? {
+        images.object(forKey: key(item, thumbnail: thumbnail) as NSString)
+    }
+
+    func image(for item: AudioItem, thumbnail: Bool) async -> NSImage? {
+        guard item.hasCover else { return nil }
+        let key = key(item, thumbnail: thumbnail)
+        if let cached = images.object(forKey: key as NSString) { return cached }
+        if let running = inflight[key] { return await running.value }
+        let url = item.url
+        let limiter = limiter
+        let task = Task<NSImage?, Never> {
+            await limiter.acquire()
+            let image = await Self.decode(url: url, thumbnail: thumbnail)
+            await limiter.release()
+            return image
+        }
+        inflight[key] = task
+        let image = await task.value
+        inflight[key] = nil
+        if let image { images.setObject(image, forKey: key as NSString) }
+        return image
+    }
+
+    /// Dominant colour of an album cover, used to tint the album page header.
+    func tint(for item: AudioItem) async -> NSColor? {
+        let key = "\(item.id.uuidString)-\(item.artworkRevision)" as NSString
+        if let cached = colors.object(forKey: key) { return cached }
+        guard let image = await image(for: item, thumbnail: true),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let color = NSColor(srgbRed: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+        colors.setObject(color, forKey: key)
+        return color
+    }
+
+    nonisolated private static func decode(url: URL, thumbnail: Bool) async -> NSImage? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard let data = try? MediaTools.coverData(from: url) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if thumbnail, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                       kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 360,
+                       kCGImageSourceCreateThumbnailWithTransform: true
+                   ] as CFDictionary) {
+                    continuation.resume(returning: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+                } else {
+                    continuation.resume(returning: NSImage(data: data))
+                }
+            }
+        }
+    }
+}
