@@ -1,15 +1,15 @@
 #!/bin/zsh
-# Builds assets/TagForgeIcon.icns and assets/TagForgeIcon.png from the SVG sources in assets/icon/.
+# Builds assets/TagwaveIcon.icns and assets/TagwaveIcon.png from the SVG sources in assets/icon/.
 # Renderer order: rsvg-convert (if installed), then a WebKit snapshot (scripts/render_svg.swift).
 # qlmanage is not used because its thumbnails have an opaque background.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-MAIN_SVG="$ROOT_DIR/assets/icon/tagforge-icon.svg"
-SMALL_SVG="$ROOT_DIR/assets/icon/tagforge-icon-small.svg"
-WORK="$(mktemp -d -t tagforge-icon)"
+MAIN_SVG="$ROOT_DIR/assets/icon/tagwave-icon.svg"
+SMALL_SVG="$ROOT_DIR/assets/icon/tagwave-icon-small.svg"
+WORK="$(mktemp -d -t tagwave-icon)"
 trap 'rm -rf "$WORK"' EXIT
-ICONSET="$WORK/TagForgeIcon.iconset"
+ICONSET="$WORK/TagwaveIcon.iconset"
 mkdir -p "$ICONSET" "$WORK/module-cache"
 
 render() {
@@ -41,6 +41,6 @@ resize "$WORK/main.png" 512 icon_256x256@2x.png
 resize "$WORK/main.png" 512 icon_512x512.png
 cp "$WORK/main.png" "$ICONSET/icon_512x512@2x.png"
 
-iconutil -c icns "$ICONSET" -o "$ROOT_DIR/assets/TagForgeIcon.icns"
-cp "$WORK/main.png" "$ROOT_DIR/assets/TagForgeIcon.png"
-echo "Wrote assets/TagForgeIcon.icns and assets/TagForgeIcon.png"
+iconutil -c icns "$ICONSET" -o "$ROOT_DIR/assets/TagwaveIcon.icns"
+cp "$WORK/main.png" "$ROOT_DIR/assets/TagwaveIcon.png"
+echo "Wrote assets/TagwaveIcon.icns and assets/TagwaveIcon.png"

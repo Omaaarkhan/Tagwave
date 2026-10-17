@@ -1,6 +1,6 @@
 import Foundation
 
-let appName = "TagForge"
+let appName = "Tagwave"
 
 let supportedExtensions: Set<String> = [
     "mp3", "mp4", "m4a", "m4b", "m4v", "mka", "mkv", "flac", "ogg", "oga", "opus",

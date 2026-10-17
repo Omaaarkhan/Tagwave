@@ -66,7 +66,7 @@ extension LibraryModel {
                 try fm.createDirectory(at: move.to.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if move.from.path.lowercased() == move.to.path.lowercased() {
                     // Case-only rename on a case-insensitive volume: go through a temporary name.
-                    let temp = move.from.deletingLastPathComponent().appendingPathComponent(".tagforge-rename-\(UUID().uuidString)")
+                    let temp = move.from.deletingLastPathComponent().appendingPathComponent(".tagwave-rename-\(UUID().uuidString)")
                     try fm.moveItem(at: move.from, to: temp)
                     try fm.moveItem(at: temp, to: move.to)
                 } else {

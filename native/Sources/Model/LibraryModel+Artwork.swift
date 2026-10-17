@@ -49,7 +49,7 @@ extension LibraryModel {
         let ext = url.pathExtension.lowercased()
         if ["jpg", "jpeg", "png"].contains(ext) { return url }
         guard let image = NSImage(contentsOf: url) else { return nil }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("tagforge-artwork-\(UUID().uuidString).png")
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-artwork-\(UUID().uuidString).png")
         do {
             try writeImage(image, to: output, format: .png, quality: 100)
             return output
@@ -96,7 +96,7 @@ extension LibraryModel {
             alert = AlertInfo(title: "Nothing to paste", message: "The clipboard doesn't contain an image.")
             return
         }
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("tagforge-paste-\(UUID().uuidString).png")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-paste-\(UUID().uuidString).png")
         do {
             try writeImage(image, to: destination, format: .png, quality: 100)
             setArtwork(from: destination, for: ids)
@@ -140,7 +140,7 @@ extension LibraryModel {
     /// Copies one file's artwork into others (the album health fix).
     func copyArtwork(from sourceID: UUID, to ids: [UUID]) {
         guard let source = item(sourceID), source.hasCover else { return }
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("tagforge-copy-\(UUID().uuidString)")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-copy-\(UUID().uuidString)")
         do {
             let data = try MediaTools.coverData(from: source.url)
             let file = destination.appendingPathExtension(data.starts(with: [0x89, 0x50]) ? "png" : "jpg")
@@ -156,7 +156,7 @@ extension LibraryModel {
     /// Embeds downloaded image data (from a release lookup).
     func embedArtwork(_ data: Data, ids: [UUID]) {
         let ext = data.starts(with: [0x89, 0x50]) ? "png" : "jpg"
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tagforge-release-\(UUID().uuidString).\(ext)")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-release-\(UUID().uuidString).\(ext)")
         do {
             try data.write(to: file)
             runFileOperation("Embed release artwork", ids: ids) { item in

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct TagForgeCommands: Commands {
+struct TagwaveCommands: Commands {
     let model: LibraryModel
 
     private var hasFiles: Bool { !model.items.isEmpty }

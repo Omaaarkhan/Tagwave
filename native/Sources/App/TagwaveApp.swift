@@ -20,11 +20,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct TagForgeApp: App {
+struct TagwaveApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = LibraryModel()
 
     init() {
+        LegacyMigration.run()
         Prefs.registerDefaults()
     }
 
@@ -35,7 +36,7 @@ struct TagForgeApp: App {
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
-            TagForgeCommands(model: model)
+            TagwaveCommands(model: model)
         }
 
         Window("Activity", id: "activity") {

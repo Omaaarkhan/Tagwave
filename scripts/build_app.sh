@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Builds TagForge.app next to this repository's root.
+# Builds Tagwave.app next to this repository's root.
 #   ./scripts/build_app.sh            optimized release build (default)
 #   ./scripts/build_app.sh --debug    unoptimized build with debug info
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="TagForge"
+APP_NAME="Tagwave"
 APP_DIR="$ROOT_DIR/$APP_NAME.app"
 MIN_MACOS="14.0"
 ARCH="$(uname -m)"
@@ -27,7 +27,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key>
   <string>$APP_NAME</string>
   <key>CFBundleIdentifier</key>
-  <string>local.tagforge.app</string>
+  <string>io.github.omaaarkhan.Tagwave</string>
   <key>CFBundleVersion</key>
   <string>2.0.0</string>
   <key>CFBundleShortVersionString</key>
@@ -35,7 +35,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key>
   <string>$APP_NAME</string>
   <key>CFBundleIconFile</key>
-  <string>TagForgeIcon</string>
+  <string>TagwaveIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>LSMinimumSystemVersion</key>
@@ -103,7 +103,7 @@ fi
 
 xcrun swiftc "${SOURCES[@]}" \
   -parse-as-library \
-  -module-name TagForge \
+  -module-name Tagwave \
   -target "$ARCH-apple-macos$MIN_MACOS" \
   -sdk "$SDK_PATH" \
   "${OPT_FLAGS[@]}" \
@@ -112,8 +112,8 @@ xcrun swiftc "${SOURCES[@]}" \
   -framework SwiftUI \
   -framework AppKit
 
-if [[ -f "$ROOT_DIR/assets/TagForgeIcon.icns" ]]; then
-  cp "$ROOT_DIR/assets/TagForgeIcon.icns" "$APP_DIR/Contents/Resources/TagForgeIcon.icns"
+if [[ -f "$ROOT_DIR/assets/TagwaveIcon.icns" ]]; then
+  cp "$ROOT_DIR/assets/TagwaveIcon.icns" "$APP_DIR/Contents/Resources/TagwaveIcon.icns"
 fi
 
 # Ad-hoc sign so macOS treats the bundle as one unit (Keychain access, Gatekeeper on this Mac).

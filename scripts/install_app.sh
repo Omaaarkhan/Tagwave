@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="TagForge.app"
+APP_NAME="Tagwave.app"
 SOURCE_APP="$ROOT_DIR/$APP_NAME"
 DEST_APP="/Applications/$APP_NAME"
 

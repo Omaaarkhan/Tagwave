@@ -1,6 +1,6 @@
-# TagForge
+# Tagwave
 
-TagForge is a native macOS editor for audio metadata. Open a folder of music, fix tags in a sortable table or the inspector, check albums for problems, pull release data from MusicBrainz or Discogs, and save. It's written in SwiftUI and uses ffmpeg to read and write tags.
+Tagwave is a native macOS editor for audio metadata. Open a folder of music, fix tags in a sortable table or the inspector, check albums for problems, pull release data from MusicBrainz or Discogs, and save. It's written in SwiftUI and uses ffmpeg to read and write tags.
 
 ## Requirements
 
@@ -11,16 +11,16 @@ TagForge is a native macOS editor for audio metadata. Open a folder of music, fi
   brew install ffmpeg
   ```
 
-  TagForge looks for it on `$PATH`, `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. You can set explicit paths in Settings.
+  Tagwave looks for it on `$PATH`, `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. You can set explicit paths in Settings.
 
 - To build: the Xcode Command Line Tools (`xcode-select --install`). Full Xcode isn't needed.
 
 ## Build and install
 
 ```sh
-./scripts/build_app.sh            # optimized build, writes ./TagForge.app
+./scripts/build_app.sh            # optimized build, writes ./Tagwave.app
 ./scripts/build_app.sh --debug    # unoptimized build with debug info
-open ./TagForge.app
+open ./Tagwave.app
 ```
 
 To build and copy it to `/Applications`:
@@ -92,11 +92,11 @@ env PYTHONPYCACHEPREFIX=.pycache python3 scripts/smoke_test.py
 
 ## License
 
-TagForge is released under the [MIT License](LICENSE).
+Tagwave is released under the [MIT License](LICENSE).
 
 ### Third-party software and data
 
 - **ffmpeg** isn't bundled. You install it separately, and it's licensed under the LGPL 2.1 or later, or the GPL 2 or later depending on how it was built. See [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 - **MusicBrainz** core data is in the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Please follow the [MusicBrainz API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
 - **Discogs** data is used under the [Discogs API Terms of Use](https://support.discogs.com/hc/articles/360009334593-API-Terms-of-Use). You need your own personal access token.
-- TagForge isn't affiliated with Mp3tag, MusicBrainz, Discogs or the FFmpeg project.
+- Tagwave isn't affiliated with Mp3tag, MusicBrainz, Discogs or the FFmpeg project.

@@ -1,10 +1,10 @@
 # Feature Coverage
 
-This table maps common Mp3tag workflows to what TagForge does today. It's based on Mp3tag's public feature list and documentation ([mp3tag.app/features](https://mp3tag.app/features/), [docs.mp3tag.de](https://docs.mp3tag.de/)). TagForge has its own name, interface and code. It covers similar workflows but doesn't reuse Mp3tag code or assets.
+This table maps common Mp3tag workflows to what Tagwave does today. It's based on Mp3tag's public feature list and documentation ([mp3tag.app/features](https://mp3tag.app/features/), [docs.mp3tag.de](https://docs.mp3tag.de/)). Tagwave has its own name, interface and code. It covers similar workflows but doesn't reuse Mp3tag code or assets.
 
 ## Coverage
 
-| Workflow | Status in TagForge |
+| Workflow | Status in Tagwave |
 | --- | --- |
 | Batch tag editing | **Done.** In the inspector, multi-selection shows *Mixed* values, and an edit applies to every selected file. Custom fields can be added. |
 | Edit in the file list | **Done.** Double-click a cell to edit it in place, or press Return to edit the title. |
@@ -17,7 +17,7 @@ This table maps common Mp3tag workflows to what TagForge does today. It's based 
 | Replace and regex replace | **Done**, with live preview. |
 | Case conversion | **Done**, including smart title case that keeps small words lowercase and leaves acronyms alone. |
 | Online tag sources | **Done for MusicBrainz and Discogs.** You see a release match with a field-by-field preview before anything is applied. Discogs needs a personal token. Custom tag-source scripts aren't supported. |
-| Album view and health checks | **TagForge only.** Mp3tag doesn't have this. Albums are grouped per folder, and the checks suggest fixes. |
+| Album view and health checks | **Tagwave only.** Mp3tag doesn't have this. Albums are grouped per folder, and the checks suggest fixes. |
 | Customizable columns | **Done.** Show, hide, reorder and resize columns in the table header. |
 | Filter and search | **Done.** Live search, plus sidebar smart filters. |
 | Undo | **Done.** Undo and redo cover every edit until you save. |

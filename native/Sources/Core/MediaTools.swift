@@ -179,7 +179,7 @@ enum MediaTools {
 
     static func tempOutput(for url: URL) -> URL {
         let folder = url.deletingLastPathComponent()
-        let name = ".\(url.deletingPathExtension().lastPathComponent).tagforge.\(UUID().uuidString).\(url.pathExtension)"
+        let name = ".\(url.deletingPathExtension().lastPathComponent).tagwave.\(UUID().uuidString).\(url.pathExtension)"
         return folder.appendingPathComponent(name)
     }
 
@@ -323,7 +323,7 @@ enum MediaTools {
         try ensureCoverSafe(url)
         let adjustedExtension = options.format == .png ? "png" : "jpg"
         let adjusted = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tagforge-cover-adjusted-\(UUID().uuidString).\(adjustedExtension)")
+            .appendingPathComponent("tagwave-cover-adjusted-\(UUID().uuidString).\(adjustedExtension)")
         defer { try? FileManager.default.removeItem(at: adjusted) }
         let data = try coverData(from: url)
         guard let image = NSImage(data: data) else {
