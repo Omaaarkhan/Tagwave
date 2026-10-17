@@ -1,52 +1,102 @@
 # TagForge
 
-TagForge is a local macOS audio metadata editor built to cover the main MP3Tag-style workflows without copying MP3Tag branding, code, or assets.
+TagForge is a native macOS editor for audio metadata. Open a folder of music, fix tags in a sortable table or the inspector, check albums for problems, pull release data from MusicBrainz or Discogs, and save. It's written in SwiftUI and uses ffmpeg to read and write tags.
 
-## Run
+## Requirements
 
-From this folder:
+- macOS 14 Sonoma or later on Apple silicon
+- [ffmpeg](https://ffmpeg.org) (which includes `ffprobe`), installed separately:
+
+  ```sh
+  brew install ffmpeg
+  ```
+
+  TagForge looks for it on `$PATH`, `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. You can set explicit paths in Settings.
+
+- To build: the Xcode Command Line Tools (`xcode-select --install`). Full Xcode isn't needed.
+
+## Build and install
 
 ```sh
-./scripts/build_app.sh
+./scripts/build_app.sh            # optimized build, writes ./TagForge.app
+./scripts/build_app.sh --debug    # unoptimized build with debug info
 open ./TagForge.app
 ```
 
-To install it like a normal Mac app:
+To build and copy it to `/Applications`:
 
 ```sh
 ./scripts/install_app.sh
-open /Applications/TagForge.app
 ```
 
-The app window is implemented as a native SwiftUI macOS app. The Python package in this repository is retained for tests and reusable metadata helpers, but the installed `.app` bundle does not depend on this source folder or on Tkinter.
+The app is ad-hoc signed, so it runs on the Mac that built it. With only the Command Line Tools installed, the build script uses the newest macOS SDK whose SwiftUI doesn't need Xcode's macro plugins.
 
-TagForge uses `ffmpeg` and `ffprobe` for reading/writing media metadata. This Mac already has them at `/opt/homebrew/bin/ffmpeg` and `/opt/homebrew/bin/ffprobe`; if you move the app to another Mac, install ffmpeg first.
+To regenerate the icon from `assets/icon/*.svg`, run `./scripts/make_icon.sh`.
 
-## Implemented Workflows
+## Features
 
-- Open folders, files, and M3U playlists.
-- Recursive folder loading and filtering/searching in the file list.
-- Batch edit common tags through a side tag panel.
-- Direct file-list editing by double-clicking common tag cells.
-- Read/write common tags for ffmpeg-supported audio/video containers.
-- Import tags from filenames using `%field%` patterns.
-- Rename files from tags using `%field%` placeholders and simple functions such as `$num()`, `$title()`, `$upper()`, `$lower()`, and `$replace()`.
-- Copy/compose tag values with Tag -> Tag.
-- Auto-number track and disc fields.
-- Replace text, regex replace, and case conversion across selected fields.
-- Extended custom tag editing as `key=value` text.
-- Right-click selected files and use Convert Audio To to create MP3, WAV, M4A, FLAC, AIFF, OGG, or OPUS copies next to the original files.
-- Preview the selected file's cover art with an Mp3tag-style right-click cover menu: add, remove, replace, extract, adjust size/format/quality, manage covers, set cover type/description, cut/copy/paste, and correct-aspect-ratio display.
-- Search and import release data from MusicBrainz, including optional Cover Art Archive images.
-- Search/import Discogs releases when a personal Discogs token is configured; otherwise opens a Discogs browser search.
-- Export CSV, JSON, and HTML.
-- Generate M3U playlists.
-- Reusable action groups stored in `~/Library/Application Support/TagForge/actions.json`.
-- Customizable file-list columns stored in `~/Library/Application Support/TagForge/settings.json`.
+- **Files view.** A sortable table with columns you can show, hide and reorder. Double-click a cell to edit it in place.
+- **Inspector.** Tags, Artwork and File tabs. When you select several files, fields that differ show as *Mixed*, and anything you type applies to all of them.
+- **Sidebar.** Open folders, plus smart filters for Unsaved Changes, Missing Artwork, No Track Number and Couldn't Read.
+- **Albums view.** Tracks grouped into albums, with health checks (album, album artist, year or genre that differ between tracks; missing album artist or artwork; gaps in track numbers; missing totals) and one-click fixes.
+- **Online lookup.** Match a release on MusicBrainz or Discogs, preview the changes field by field, and apply them.
+- **Tag tools.** These sheets show a live preview before you apply anything:
+  - Rename from Tags
+  - Tags from Filename
+  - Copy Between Fields
+  - Number Tracks
+  - Replace (plain text or regular expression)
+  - Change Case, including smart title case
+- **Artwork.** Add artwork by dropping, pasting or choosing an image. You can also copy, save, resize, convert or remove it.
+- **Conversion.** Make MP3, WAV, M4A, FLAC, AIFF, OGG or Opus copies next to the originals. The originals aren't changed.
+- **Export and playlists.** Export the list as CSV, JSON or HTML, or save it as an M3U playlist.
+- **Undo.** Every edit can be undone until you save. The Activity window keeps a log of operations and errors.
 
-## Verify
+Supported containers are whatever your ffmpeg build handles, including MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, DSF, WavPack, Musepack, Matroska/WebM and WMA.
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Open Folder / Open Files | ⌘O / ⇧⌘O |
+| Save changed files / Save selected | ⌘S / ⌥⌘S |
+| Undo / Redo | ⌘Z / ⇧⌘Z |
+| Files view / Albums view | ⌘1 / ⌘2 |
+| Show or hide the inspector | ⌥⌘I |
+| Edit all tags in the inspector | ⌥⌘E |
+| Rename from Tags / Tags from Filename | ⌥⌘1 / ⌥⌘2 |
+| Copy Between Fields / Number Tracks | ⌥⌘3 / ⌥⌘4 |
+| Replace / Change Case | ⌥⌘F / ⌥⌘K |
+| Look up on MusicBrainz | ⌘L |
+| Invert selection | ⌥⌘A |
+| Reveal in Finder | ⇧⌘R |
+| Quick Look | Space |
+| Edit the selected row's title | Return |
+| Remove from list (files stay on disk) | Delete |
+
+## Settings and data
+
+- Preferences live in the app's standard user defaults.
+- The Discogs personal access token is stored in your login Keychain.
+- MusicBrainz needs no account. Requests send an identifying user agent.
+
+## Tests
 
 ```sh
+./scripts/test_native.sh                                       # Swift core tests
 env PYTHONPYCACHEPREFIX=.pycache python3 -m unittest discover -s tests
 env PYTHONPYCACHEPREFIX=.pycache python3 scripts/smoke_test.py
 ```
+
+`tagforge/` holds the original Python implementation. The app doesn't use it, but its helpers and tests are kept as a reference for tag behavior.
+
+## License
+
+TagForge is released under the [MIT License](LICENSE).
+
+### Third-party software and data
+
+- **ffmpeg** isn't bundled. You install it separately, and it's licensed under the LGPL 2.1 or later, or the GPL 2 or later depending on how it was built. See [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
+- **MusicBrainz** core data is in the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Please follow the [MusicBrainz API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
+- **Discogs** data is used under the [Discogs API Terms of Use](https://support.discogs.com/hc/articles/360009334593-API-Terms-of-Use). You need your own personal access token.
+- TagForge isn't affiliated with Mp3tag, MusicBrainz, Discogs or the FFmpeg project.
