@@ -3,3 +3,6 @@
 Tagwave.app/
 .DS_Store
 __pycache__/
+.env
+.env.*
+*.local
