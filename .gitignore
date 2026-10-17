@@ -1,0 +1,5 @@
+.build/
+.pycache/
+TagForge.app/
+.DS_Store
+__pycache__/
