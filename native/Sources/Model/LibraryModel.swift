@@ -13,6 +13,9 @@ final class LibraryModel {
         didSet { revision &+= 1 }
     }
     private(set) var revision = 0
+    /// Identity of the file table. Bumped when a load publishes rows, so SwiftUI builds the table
+    /// fresh instead of diff-inserting rows, which trips AppKit's row-height reentrancy warning.
+    private(set) var tableGeneration = 0
 
     var sources: [LibrarySource] = []
     var selection: Set<UUID> = []
@@ -313,11 +316,20 @@ final class LibraryModel {
 
         Task {
             var unreadable = 0
+            var pending: [AudioItem] = []
+            var shownFirst = false
             for await batch in Self.readStream(fresh, sourceID: sourceID) {
-                items.append(contentsOf: batch)
                 unreadable += batch.filter(\.hasError).count
                 if let p = progress { progress = (p.done + batch.count, p.total) }
+                // Show the first batch right away; publish the rest in one go when reading finishes.
+                if shownFirst {
+                    pending.append(contentsOf: batch)
+                } else {
+                    shownFirst = true
+                    publish(batch)
+                }
             }
+            publish(pending)
             isBusy = false
             progress = nil
             let elapsed = Date().timeIntervalSince(started)
@@ -327,6 +339,12 @@ final class LibraryModel {
                 appendLog("\(unreadable) files in \(source.name) couldn't be read", error: true)
             }
         }
+    }
+
+    private func publish(_ batch: [AudioItem]) {
+        guard !batch.isEmpty else { return }
+        tableGeneration &+= 1
+        items.append(contentsOf: batch)
     }
 
     /// ffprobe calls run on a global queue (not the cooperative pool), at most `width` at a time.

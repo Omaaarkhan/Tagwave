@@ -77,6 +77,7 @@ struct FileTableView: View {
                 infoColumn("Encoded By", "encoded_by")
             }
         }
+        .id(model.tableGeneration)
         .contextMenu(forSelectionType: UUID.self) { ids in
             FileContextMenu(ids: Array(ids))
         } primaryAction: { ids in
