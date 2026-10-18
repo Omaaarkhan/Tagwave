@@ -188,3 +188,74 @@ extension LibraryModel {
         }
     }
 }
+
+// MARK: Undoable artwork writes
+
+extension LibraryModel {
+    /// Writes new front-cover artwork (JPEG or PNG bytes) into files, or removes it where the value is nil,
+    /// as one undoable action. The covers it replaces are kept in memory so Undo can put them back.
+    func writeCovers(_ changes: [UUID: Data?], actionName: String) {
+        let targets = items(changes.keys)
+        guard !targets.isEmpty else { return }
+        // Register Undo now, not when the writes finish, so that during an undo it's recorded as the redo.
+        // The box is filled with the replaced covers once they've been read.
+        let replaced = CoverSnapshot()
+        if let undoManager {
+            undoManager.registerUndo(withTarget: self) { model in
+                MainActor.assumeIsolated { model.writeCovers(replaced.covers, actionName: actionName) }
+            }
+            undoManager.setActionName(actionName)
+        }
+        isBusy = true
+        setStatus("\(actionName)…")
+        Task {
+            let jobs = targets.map { (item: $0, data: changes[$0.id] ?? nil) }
+            let results = await Self.runConcurrently(jobs, width: 4) { job -> (UUID, Data??, String?) in
+                do {
+                    let previous: Data? = job.item.hasCover ? try? MediaTools.coverData(from: job.item.url) : nil
+                    if let data = job.data {
+                        let ext = data.starts(with: [0x89, 0x50]) ? "png" : "jpg"
+                        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-cover-\(UUID().uuidString).\(ext)")
+                        try data.write(to: file)
+                        defer { try? FileManager.default.removeItem(at: file) }
+                        try MediaTools.replaceCover(on: job.item.url, image: file)
+                    } else if job.item.hasCover {
+                        try MediaTools.removeCover(from: job.item.url)
+                    }
+                    return (job.item.id, .some(previous), nil)
+                } catch {
+                    return (job.item.id, nil, "\(job.item.url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            var previous: [UUID: Data?] = [:]
+            for (id, old, _) in results { if let old { previous[id] = old } }
+            replaced.covers = previous
+            await refreshFromDisk(Array(previous.keys))
+            isBusy = false
+            let failures = results.compactMap(\.2)
+            setStatus("\(actionName): \(previous.count) of \(targets.count) files")
+            appendLog("\(actionName) on \(previous.count) files")
+            report("\(actionName) failed for some files", failures: failures)
+        }
+    }
+
+    /// Opens Find Artwork for files, or for an album's tracks.
+    func findArtwork(for ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        activeSheet = .findArtwork(ids: ids)
+    }
+
+    /// Albums whose tracks lack artwork or whose artwork is below the minimum size.
+    var albumsNeedingArtwork: [AlbumGroup] {
+        let minimum = UserDefaults.standard.integer(forKey: Prefs.artworkMinimumSize)
+        return albums.filter { album in
+            album.items.contains { !$0.hasCover && !$0.hasError }
+                || album.items.contains { ($0.coverPixels ?? Int.max) < minimum }
+        }
+    }
+}
+
+/// Covers replaced by an artwork write, filled in after the write so Undo can restore them.
+final class CoverSnapshot: @unchecked Sendable {
+    var covers: [UUID: Data?] = [:]
+}

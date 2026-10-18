@@ -86,6 +86,8 @@ struct HealthIssue: Identifiable, Equatable {
         case inconsistentField(field: String, suggested: String, count: Int)
         case missingAlbumArtist(suggested: String)
         case missingArtwork(sourceID: UUID?, missing: Int)
+        /// The smallest embedded artwork is below the minimum size; `pixels` is its shorter side.
+        case lowResArtwork(pixels: Int)
         case trackNumbering(String)
         case missingTotals
         case unreadable(Int)
@@ -98,7 +100,7 @@ struct HealthIssue: Identifiable, Equatable {
     var id: String { message }
 }
 
-func albumHealth(_ album: AlbumGroup) -> [HealthIssue] {
+func albumHealth(_ album: AlbumGroup, minimumArtworkSize: Int = 1000) -> [HealthIssue] {
     var issues: [HealthIssue] = []
     let items = album.items
     let total = items.count
@@ -147,8 +149,12 @@ func albumHealth(_ album: AlbumGroup) -> [HealthIssue] {
     if missingArt > 0 {
         let source = album.coverItem?.id
         let message = missingArt == total ? "No artwork." : "\(missingArt) of \(total) tracks have no artwork."
-        let fix = source == nil ? "Add artwork…" : "Copy artwork to \(missingArt)"
+        let fix = source == nil ? "Find Artwork…" : "Copy artwork to \(missingArt)"
         issues.append(HealthIssue(kind: .missingArtwork(sourceID: source, missing: missingArt), message: message, fixTitle: fix))
+    } else if minimumArtworkSize > 0, let smallest = items.compactMap(\.coverPixels).min(), smallest < minimumArtworkSize {
+        issues.append(HealthIssue(kind: .lowResArtwork(pixels: smallest),
+                                  message: "Artwork is only \(smallest) px, below the \(minimumArtworkSize) px minimum.",
+                                  fixTitle: "Find Artwork…"))
     }
 
     var numberingProblem: String?

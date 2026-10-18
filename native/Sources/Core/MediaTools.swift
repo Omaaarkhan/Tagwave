@@ -144,6 +144,7 @@ enum MediaTools {
                 let h = cover["height"] as? Int ?? 0
                 let codec = (cover["codec_name"] as? String ?? "").replacingOccurrences(of: "mjpeg", with: "jpeg").uppercased()
                 technical["cover_info"] = w > 0 ? "\(w) × \(h) \(codec)" : codec
+                if w > 0, h > 0 { technical["cover_px"] = String(min(w, h)) }
             }
             if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) {
                 if let size = attrs[.size] as? Int64 {

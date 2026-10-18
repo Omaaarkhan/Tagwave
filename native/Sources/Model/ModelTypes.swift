@@ -107,6 +107,8 @@ enum ActiveSheet: Identifiable {
     case adjustArtwork
     case artworkDescription
     case lookup(LookupSource, ids: [UUID])
+    case findArtwork(ids: [UUID])
+    case batchArtwork
 
     var id: String {
         switch self {
@@ -119,6 +121,8 @@ enum ActiveSheet: Identifiable {
         case .adjustArtwork: return "adjustArtwork"
         case .artworkDescription: return "artworkDescription"
         case .lookup(let source, _): return "lookup-\(source.rawValue)"
+        case .findArtwork: return "findArtwork"
+        case .batchArtwork: return "batchArtwork"
         }
     }
 }

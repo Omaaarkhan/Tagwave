@@ -30,6 +30,8 @@ struct AudioItem: Identifiable, Equatable, Sendable {
 
     var trackNumber: Int? { leadingInt(tags["track"] ?? "") }
     var discNumber: Int? { leadingInt(tags["disc"] ?? "") }
+    /// Shorter side of the embedded artwork in pixels, when known.
+    var coverPixels: Int? { hasCover ? Int(technical["cover_px"] ?? "") : nil }
 
     func value(_ field: String) -> String {
         switch field {

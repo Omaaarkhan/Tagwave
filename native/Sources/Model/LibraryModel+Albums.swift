@@ -21,8 +21,10 @@ extension LibraryModel {
                     actionTitle: "Copy Artwork", isDestructive: false
                 ) { [weak self] in self?.copyArtwork(from: sourceID, to: missing) }
             } else {
-                chooseArtwork(for: album.itemIDs)
+                findArtwork(for: album.itemIDs)
             }
+        case .lowResArtwork:
+            findArtwork(for: album.itemIDs)
         case .trackNumbering:
             numberByFilename(album)
         case .missingTotals:

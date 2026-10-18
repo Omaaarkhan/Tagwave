@@ -10,6 +10,7 @@ This table maps common Mp3tag workflows to what Tagwave does today. It's based o
 | Edit in the file list | **Done.** Double-click a cell to edit it in place, or press Return to edit the title. |
 | Many audio formats | **Done**, through ffmpeg: MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, DSF, WavPack, Musepack, Matroska/WebM and WMA, as far as the local ffmpeg build supports them. |
 | Cover art | **Done for one front cover per file.** Add, paste, drop, copy, save, resize/convert, set the description and remove. Files with several embedded images aren't reordered. |
+| Cover art search | **Done.** Find Artwork searches Apple Music, Deezer, the Cover Art Archive, Last.fm and Discogs. Results are ranked by match, resolution and source, and can be applied to a selection, an album, or every album missing artwork at once. Writes can be undone. |
 | Rename from tags | **Done.** Format string with live preview and filename sanitizing. |
 | Tags from filename | **Done.** `%field%` patterns with live preview. |
 | Tag → Tag | **Done.** Copy Between Fields with format strings. |

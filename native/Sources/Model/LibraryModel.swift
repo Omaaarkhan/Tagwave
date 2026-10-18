@@ -62,6 +62,7 @@ final class LibraryModel {
     @ObservationIgnored private var albumsKey: VisibleKey?
     @ObservationIgnored private var albumsCache: [AlbumGroup] = []
     @ObservationIgnored private var healthRevision = -1
+    @ObservationIgnored private var healthMinimumArtwork = -1
     @ObservationIgnored private var healthCache: [String: [HealthIssue]] = [:]
 
     struct Stats {
@@ -164,12 +165,14 @@ final class LibraryModel {
     }
 
     func health(for album: AlbumGroup) -> [HealthIssue] {
-        if healthRevision != revision {
+        let minimumArtwork = UserDefaults.standard.integer(forKey: Prefs.artworkMinimumSize)
+        if healthRevision != revision || healthMinimumArtwork != minimumArtwork {
             healthCache.removeAll()
             healthRevision = revision
+            healthMinimumArtwork = minimumArtwork
         }
         if let cached = healthCache[album.id] { return cached }
-        let issues = albumHealth(album)
+        let issues = albumHealth(album, minimumArtworkSize: minimumArtwork)
         healthCache[album.id] = issues
         return issues
     }

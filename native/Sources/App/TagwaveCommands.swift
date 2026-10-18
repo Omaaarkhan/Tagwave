@@ -94,6 +94,11 @@ struct TagwaveCommands: Commands {
             Button("Look Up on Discogs…") { model.activeSheet = .lookup(.discogs, ids: model.toolTargets().map(\.id)) }
                 .disabled(!hasFiles)
             Divider()
+            Button("Find Artwork…") { model.findArtwork(for: model.toolTargets().map(\.id)) }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(!hasFiles)
+            Button("Find Artwork for Albums…") { model.activeSheet = .batchArtwork }
+                .disabled(!hasFiles)
             Menu("Artwork") {
                 ArtworkMenuItems(model: model, ids: model.selectedIDs)
             }
@@ -136,6 +141,7 @@ struct ArtworkMenuItems: View {
     private var hasArtwork: Bool { model.items(ids).contains { $0.hasCover } }
 
     var body: some View {
+        Button("Find Artwork Online…") { model.findArtwork(for: ids) }
         Button("Choose Image…") { model.chooseArtwork(for: ids) }
         Button("Paste Image") { model.pasteArtwork(ids) }
         Divider()

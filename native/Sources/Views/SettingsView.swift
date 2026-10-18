@@ -7,6 +7,8 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             ToolsSettings()
                 .tabItem { Label("Tools", systemImage: "hammer") }
+            ArtworkSettings()
+                .tabItem { Label("Artwork", systemImage: "photo") }
             OnlineSettings()
                 .tabItem { Label("Online", systemImage: "globe") }
         }
@@ -99,40 +101,98 @@ private struct ToolsSettings: View {
 }
 
 private struct OnlineSettings: View {
-    @State private var token = ""
+    var body: some View {
+        Form {
+            KeychainSecretSection(
+                title: "Discogs", fieldLabel: "Personal access token",
+                service: Keychain.discogsService, account: Keychain.discogsAccount,
+                link: ("Get a token from Discogs", URL(string: "https://www.discogs.com/settings/developers")!),
+                footer: "Used for release lookups and artwork search. Stored in your login Keychain, not in \(appName)'s settings. MusicBrainz, Apple Music, Deezer and the Cover Art Archive need no account.")
+            KeychainSecretSection(
+                title: "Last.fm", fieldLabel: "API key",
+                service: Keychain.lastFMService, account: Keychain.lastFMAccount,
+                link: ("Get a free API key from Last.fm", URL(string: "https://www.last.fm/api/account/create")!),
+                footer: "Adds Last.fm to artwork search, which helps with unreleased and obscure music. Stored in your login Keychain.")
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// A secret field that saves to the Keychain and never shows the stored value.
+private struct KeychainSecretSection: View {
+    let title: String
+    let fieldLabel: String
+    let service: String
+    let account: String
+    let link: (String, URL)
+    let footer: String
+    @State private var value = ""
     @State private var saved = false
-    @State private var hasStoredToken = Keychain.read() != nil
+    @State private var hasStored = false
+
+    var body: some View {
+        Section {
+            SecureField(fieldLabel, text: $value, prompt: Text(hasStored ? "Saved in Keychain" : "Not set"))
+            HStack {
+                Link(link.0, destination: link.1)
+                Spacer()
+                if hasStored {
+                    Button("Remove") {
+                        Keychain.write("", service: service, account: account)
+                        refresh()
+                        value = ""
+                    }
+                }
+                Button(saved ? "Saved" : "Save to Keychain") {
+                    Keychain.write(value.trimmingCharacters(in: .whitespacesAndNewlines), service: service, account: account)
+                    refresh()
+                    value = ""
+                    saved = true
+                }
+                .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            Text(footer).foregroundStyle(.secondary)
+        }
+        .onAppear(perform: refresh)
+        .onChange(of: value) { _, _ in saved = false }
+    }
+
+    private func refresh() {
+        hasStored = Keychain.read(service: service, account: account) != nil
+    }
+}
+
+private struct ArtworkSettings: View {
+    @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
+    @AppStorage(Prefs.artworkResize) private var resize = true
+    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = 1400
+    @AppStorage(Prefs.artworkQuality) private var quality = 90
 
     var body: some View {
         Form {
             Section {
-                SecureField("Personal access token", text: $token, prompt: Text(hasStoredToken ? "Saved in Keychain" : "Not set"))
-                HStack {
-                    Link("Get a token from Discogs", destination: URL(string: "https://www.discogs.com/settings/developers")!)
-                    Spacer()
-                    if hasStoredToken {
-                        Button("Remove") {
-                            Keychain.write("")
-                            hasStoredToken = false
-                            token = ""
-                        }
-                    }
-                    Button(saved ? "Saved" : "Save to Keychain") {
-                        Keychain.write(token.trimmingCharacters(in: .whitespacesAndNewlines))
-                        hasStoredToken = Keychain.read() != nil
-                        token = ""
-                        saved = true
-                    }
-                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
+                Picker("Minimum size", selection: $minimumSize) {
+                    ForEach([600, 1000, 1400, 3000], id: \.self) { Text("\($0) px").tag($0) }
                 }
-            } header: {
-                Text("Discogs")
             } footer: {
-                Text("Discogs lookups need a personal access token. It's stored in your login Keychain, not in \(appName)'s settings. MusicBrainz needs no account.")
+                Text("Search results smaller than this are hidden by default, and albums with smaller artwork get a health warning.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Resize artwork before embedding", isOn: $resize)
+                Picker("Longest side", selection: $resizeSize) {
+                    ForEach([1000, 1200, 1400, 2000, 3000], id: \.self) { Text("\($0) px").tag($0) }
+                }
+                .disabled(!resize)
+                Stepper("JPEG quality: \(quality)", value: $quality, in: 50...100, step: 5)
+            } footer: {
+                Text("Spotify shows local-file artwork well at 1400 px. 3000 px artwork adds a few megabytes to every track.")
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .onChange(of: token) { _, _ in saved = false }
     }
 }

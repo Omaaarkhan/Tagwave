@@ -15,6 +15,8 @@ struct SheetHost: View {
         case .adjustArtwork: AdjustArtworkSheet(ids: model.selectedIDs)
         case .artworkDescription: ArtworkDescriptionSheet(ids: model.selectedIDs)
         case .lookup(let source, let ids): LookupSheet(source: source, ids: ids)
+        case .findArtwork(let ids): FindArtworkSheet(ids: ids, tags: model.items(ids).map(\.tags))
+        case .batchArtwork: BatchArtworkSheet()
         }
     }
 }

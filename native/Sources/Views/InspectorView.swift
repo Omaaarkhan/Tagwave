@@ -288,6 +288,7 @@ struct ArtworkInspector: View {
                 .foregroundStyle(.secondary)
 
             HStack {
+                Button("Find…") { model.findArtwork(for: ids) }
                 Button("Choose…") { model.chooseArtwork(for: ids) }
                 Button("Paste") { model.pasteArtwork(ids) }
                 Menu("More") {

@@ -1,10 +1,14 @@
 import Foundation
 import Security
 
-/// Stores small secrets (the Discogs token) as generic passwords in the login Keychain.
+/// Stores small secrets (the Discogs token and Last.fm API key) as generic passwords in the login Keychain.
 enum Keychain {
     static let discogsService = "\(appName) Discogs token"
     static let discogsAccount = "discogs"
+    static let lastFMService = "\(appName) Last.fm API key"
+    static let lastFMAccount = "lastfm"
+
+    static var lastFMKey: String? { read(service: lastFMService, account: lastFMAccount) }
 
     static func read(service: String = discogsService, account: String = discogsAccount) -> String? {
         let query: [String: Any] = [
@@ -48,6 +52,10 @@ enum Prefs {
     static let filenamePattern = "filenamePattern"
     static let tagToTagFormat = "tagToTagFormat"
     static let organizePattern = "organizePattern"
+    static let artworkMinimumSize = "artworkMinimumSize"
+    static let artworkResize = "artworkResize"
+    static let artworkResizeSize = "artworkResizeSize"
+    static let artworkQuality = "artworkQuality"
 
     static let defaultRenamePattern = "$num(%track%,2) %title%"
     static let defaultFilenamePattern = "%artist% - %title%"
@@ -63,7 +71,11 @@ enum Prefs {
             recursive: true,
             renamePattern: defaultRenamePattern,
             filenamePattern: defaultFilenamePattern,
-            tagToTagFormat: defaultTagToTagFormat
+            tagToTagFormat: defaultTagToTagFormat,
+            artworkMinimumSize: 1000,
+            artworkResize: true,
+            artworkResizeSize: 1400,
+            artworkQuality: 90
         ])
     }
 }

@@ -47,7 +47,8 @@ To regenerate the icon from `assets/icon/*.svg`, run `./scripts/make_icon.sh`.
   - Number Tracks
   - Replace (plain text or regular expression)
   - Change Case, including smart title case
-- **Artwork.** Add artwork by dropping, pasting or choosing an image. You can also copy, save, resize, convert or remove it.
+- **Artwork.** Add artwork by dropping, pasting or choosing an image. You can also copy, save, resize, convert or remove it. Artwork changes can be undone.
+- **Find Artwork.** Search Apple Music, Deezer and the Cover Art Archive for high-resolution covers, plus Last.fm and Discogs if you've added keys. The search uses album artist and album, or artist and title for singles and unreleased tracks, and ignores noise such as "(feat. …)", "[Explicit]" and remaster tags. Results are ranked by how well they match your tags, then by resolution, and show their pixel size, source and match confidence. You can filter by minimum size or exact matches. Artwork is embedded as a JPEG, resized to 1400 px by default, which suits Spotify's local files without bloating every track. **Find Artwork for Albums** searches every album that's missing artwork or has small artwork. It picks only clear winners and leaves the rest for you to review. Nothing is written until you apply it.
 - **Conversion.** Make MP3, WAV, M4A, FLAC, AIFF, OGG or Opus copies next to the originals. The originals aren't changed.
 - **Export and playlists.** Export the list as CSV, JSON or HTML, or save it as an M3U playlist.
 - **Undo.** Every edit can be undone until you save. The Activity window keeps a log of operations and errors.
@@ -68,6 +69,7 @@ Supported containers are whatever your ffmpeg build handles, including MP3, M4A/
 | Copy Between Fields / Number Tracks | ⌥⌘3 / ⌥⌘4 |
 | Replace / Change Case | ⌥⌘F / ⌥⌘K |
 | Look up on MusicBrainz | ⌘L |
+| Find Artwork | ⇧⌘A |
 | Invert selection | ⌥⌘A |
 | Reveal in Finder | ⇧⌘R |
 | Quick Look | Space |
@@ -77,8 +79,8 @@ Supported containers are whatever your ffmpeg build handles, including MP3, M4A/
 ## Settings and data
 
 - Preferences live in the app's standard user defaults.
-- The Discogs personal access token is stored in your login Keychain.
-- MusicBrainz needs no account. Requests send an identifying user agent.
+- The Discogs personal access token and the Last.fm API key are stored in your login Keychain, never in settings files or the repository. Add them in Settings ▸ Online.
+- MusicBrainz, Apple Music, Deezer and the Cover Art Archive need no account. Requests send an identifying user agent, and artwork searches are paced to stay within each service's rate limits.
 
 ## Tests
 
@@ -99,4 +101,5 @@ Tagwave is released under the [MIT License](LICENSE).
 - **ffmpeg** isn't bundled. You install it separately, and it's licensed under the LGPL 2.1 or later, or the GPL 2 or later depending on how it was built. See [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 - **MusicBrainz** core data is in the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Please follow the [MusicBrainz API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
 - **Discogs** data is used under the [Discogs API Terms of Use](https://support.discogs.com/hc/articles/360009334593-API-Terms-of-Use). You need your own personal access token.
+- **Artwork search** uses the [iTunes Search API](https://performance-partners.apple.com/search-api), the [Deezer API](https://developers.deezer.com/api), the [Cover Art Archive](https://coverartarchive.org) and the [Last.fm API](https://www.last.fm/api) (with your own key). Cover images belong to their rights holders. Tagwave only downloads them at your request for your own files.
 - Tagwave isn't affiliated with Mp3tag, MusicBrainz, Discogs or the FFmpeg project.
