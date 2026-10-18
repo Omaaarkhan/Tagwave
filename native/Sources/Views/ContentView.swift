@@ -55,12 +55,24 @@ struct ContentView: View {
         }
     }
 
-    /// `--open <path>` opens a folder or file at launch (used for scripted testing).
+    /// Scripted testing: `[--albums] [--sheet find-artwork|batch-artwork] --open <paths…>` opens files at launch,
+    /// optionally switches to Albums and opens a sheet once loading finishes.
     private func openLaunchArguments() {
         let args = CommandLine.arguments
         guard let flag = args.firstIndex(of: "--open"), flag + 1 < args.count else { return }
         model.openDropped(args[(flag + 1)...].map { URL(fileURLWithPath: $0) })
         if args.contains("--albums") { model.viewMode = .albums }
+        guard let sheetFlag = args.firstIndex(of: "--sheet"), sheetFlag + 1 < flag else { return }
+        let sheet = args[sheetFlag + 1]
+        Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            while model.isBusy { try? await Task.sleep(nanoseconds: 100_000_000) }
+            switch sheet {
+            case "find-artwork": model.findArtwork(for: model.selectedAlbum?.itemIDs ?? model.items.map(\.id))
+            case "batch-artwork": model.activeSheet = .batchArtwork
+            default: break
+            }
+        }
     }
 }
 

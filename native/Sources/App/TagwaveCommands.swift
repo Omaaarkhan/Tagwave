@@ -129,6 +129,7 @@ struct TagwaveCommands: Commands {
 private struct OpenActivityButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
+        let _ = (AppDelegate.openWindow = openWindow)
         Button("Activity") { openWindow(id: "activity") }
     }
 }
