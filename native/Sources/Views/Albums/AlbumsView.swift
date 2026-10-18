@@ -2,11 +2,15 @@ import SwiftUI
 
 struct AlbumsView: View {
     @Environment(LibraryModel.self) private var model
+    @AppStorage("albumShelfWidth") private var shelfWidth = 236.0
 
     var body: some View {
-        HSplitView {
+        // An HStack with a drag handle rather than HSplitView: inside the split view's detail column with an
+        // inspector, HSplitView sends AppKit into an endless constraint pass and the app crashes.
+        HStack(spacing: 0) {
             AlbumShelf()
-                .frame(minWidth: 220, idealWidth: 270, maxWidth: 420)
+                .frame(minWidth: 150, idealWidth: shelfWidth, maxWidth: shelfWidth)
+            ResizeHandle(width: $shelfWidth, range: 150...420)
             Group {
                 if let album = model.selectedAlbum {
                     AlbumPage(album: album)
@@ -15,12 +19,44 @@ struct AlbumsView: View {
                                            description: Text("Albums are grouped by album title within each folder. Badges show how many problems each one has."))
                 }
             }
-            .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar() }
+        // Report no minimum width to the split view. When the window is narrower than the panes' minimums
+        // add up to, the split view and its inspector otherwise loop on constraint updates until AppKit
+        // raises an exception and the app crashes. The panes clip instead.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if model.selectedAlbum == nil { model.selectedAlbumID = model.albums.first?.id }
         }
+    }
+}
+
+/// A one-point divider with a wider invisible grip that resizes the view to its left.
+struct ResizeHandle: View {
+    @Binding var width: Double
+    let range: ClosedRange<Double>
+    @State private var startWidth: Double?
+
+    var body: some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(width: 8)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                let start = startWidth ?? width
+                                startWidth = start
+                                width = min(max(start + value.translation.width, range.lowerBound), range.upperBound)
+                            }
+                            .onEnded { _ in startWidth = nil }
+                    )
+            }
     }
 }
 
@@ -43,6 +79,7 @@ struct AlbumShelf: View {
                                 model.selection = Set(album.itemIDs)
                             }
                             Button("Look Up on MusicBrainz…") { model.activeSheet = .lookup(.musicBrainz, ids: album.itemIDs) }
+                            Button("Find Artwork…") { model.findArtwork(for: album.itemIDs) }
                             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([album.folder]) }
                             Button("Show in File List") {
                                 model.selection = Set(album.itemIDs)
@@ -150,50 +187,18 @@ struct AlbumPage: View {
         }
     }
 
+    /// Artwork beside the album fields when there's room, above them when there isn't. The page must be able
+    /// to get narrow: if its minimum width plus the sidebar, shelf and inspector exceeds the window, AppKit
+    /// loops on constraint updates and the app crashes.
     private func hero(ids: [UUID]) -> some View {
-        HStack(alignment: .top, spacing: 22) {
-            ArtworkThumbnail(item: album.coverItem, size: 156, cornerRadius: 8)
-                .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
-                .dropDestination(for: URL.self) { urls, _ in
-                    guard let image = urls.first else { return false }
-                    model.setArtwork(from: image, for: ids)
-                    return true
-                }
-                .contextMenu { ArtworkMenuItems(model: model, ids: ids) }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(kicker)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(album.title)
-                    .font(.system(size: 28, weight: .bold))
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    GridRow {
-                        albumField("Album", "album", ids)
-                        albumField("Album artist", "album_artist", ids)
-                    }
-                    GridRow {
-                        albumField("Year", "date", ids)
-                        albumField("Genre", "genre", ids)
-                    }
-                    GridRow {
-                        albumField("Label", "publisher", ids)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Discs").font(.caption).foregroundStyle(.secondary)
-                            HStack(spacing: 4) {
-                                InspectorField(field: "disc.total", ids: ids, placeholder: "1")
-                                    .frame(width: 60)
-                                Spacer()
-                                Button("Match Release…") { model.activeSheet = .lookup(.musicBrainz, ids: ids) }
-                                Button("Rename Files…") {
-                                    model.selection = Set(ids)
-                                    model.activeSheet = .renameFromTags
-                                }
-                            }
-                        }
-                    }
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 22) {
+                heroArtwork(ids)
+                heroDetails(ids)
+            }
+            VStack(alignment: .leading, spacing: 16) {
+                heroArtwork(ids)
+                heroDetails(ids)
             }
         }
         .padding(.horizontal, 22)
@@ -202,6 +207,62 @@ struct AlbumPage: View {
         .background(
             LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
         )
+    }
+
+    private func heroArtwork(_ ids: [UUID]) -> some View {
+        ArtworkThumbnail(item: album.coverItem, size: 156, cornerRadius: 8)
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let image = urls.first else { return false }
+                model.setArtwork(from: image, for: ids)
+                return true
+            }
+            .contextMenu { ArtworkMenuItems(model: model, ids: ids) }
+    }
+
+    private func heroDetails(_ ids: [UUID]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(kicker)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(album.title)
+                .font(.system(size: 28, weight: .bold))
+                .lineLimit(2)
+                .textSelection(.enabled)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                GridRow {
+                    albumField("Album", "album", ids)
+                    albumField("Album artist", "album_artist", ids)
+                }
+                GridRow {
+                    albumField("Year", "date", ids)
+                    albumField("Genre", "genre", ids)
+                }
+                GridRow {
+                    albumField("Label", "publisher", ids)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Discs").font(.caption).foregroundStyle(.secondary)
+                        InspectorField(field: "disc.total", ids: ids, placeholder: "1")
+                            .frame(width: 60)
+                    }
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { heroButtons(ids) }
+                VStack(alignment: .leading, spacing: 6) { heroButtons(ids) }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder
+    private func heroButtons(_ ids: [UUID]) -> some View {
+        Button("Match Release…") { model.activeSheet = .lookup(.musicBrainz, ids: ids) }
+        Button("Find Artwork…") { model.findArtwork(for: ids) }
+        Button("Rename Files…") {
+            model.selection = Set(ids)
+            model.activeSheet = .renameFromTags
+        }
     }
 
     private func albumField(_ label: String, _ field: String, _ ids: [UUID]) -> some View {
@@ -267,12 +328,12 @@ struct AlbumTrackList: View {
             TableColumn("Title") { item in
                 EditableCell(item: item, field: "title", fallback: item.url.deletingPathExtension().lastPathComponent)
             }
-            .width(min: 140, ideal: 280)
+            .width(min: 120, ideal: 220)
             TableColumn("Track artist") { item in
                 EditableCell(item: item, field: "artist")
                     .opacity((item.tags["artist"] ?? "") == albumArtist ? 0.45 : 1)
             }
-            .width(min: 90, ideal: 160)
+            .width(min: 80, ideal: 130)
             TableColumn("Time") { item in
                 Text(item.technical["duration"] ?? "")
                     .monospacedDigit()
@@ -294,6 +355,6 @@ struct AlbumTrackList: View {
             model.toggleQuickLook()
             return .handled
         }
-        .frame(minHeight: CGFloat(max(album.items.count, 3)) * 24 + 32)
+        .frame(height: CGFloat(max(album.items.count, 3)) * 24 + 32)
     }
 }
