@@ -95,14 +95,11 @@ struct ArtworkHeaderActions: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            // Icon-only so it never truncates in a narrow inspector; the tooltip and VoiceOver carry the name.
             Button {
                 model.findArtwork(for: ids)
             } label: {
-                if compact {
-                    Image(systemName: "magnifyingglass")
-                } else {
-                    Text("Find…").fixedSize()
-                }
+                Image(systemName: "magnifyingglass")
             }
             .buttonStyle(.borderless)
             .help("Find artwork online (⇧⌘A)")
@@ -155,8 +152,9 @@ struct ArtworkActionsMenu: View {
 /// Distinct covers in a selection, grouped by a perceptual hash so re-encoded copies count as one.
 struct CoverGroup: Identifiable {
     var representative: AudioItem
-    var count: Int
+    var ids: [UUID]
     var bytes: Int?
+    var count: Int { ids.count }
     var id: UUID { representative.id }
 }
 
@@ -170,9 +168,9 @@ func coverGroups(for items: [AudioItem]) async -> [CoverGroup] {
             if let a = facts?.hash, let b = existing.hash { return hammingDistance(a, b) <= 5 }
             return existing.key == key
         }) {
-            groups[index].group.count += 1
+            groups[index].group.ids.append(item.id)
         } else {
-            groups.append((facts?.hash, key, CoverGroup(representative: item, count: 1, bytes: facts?.bytes)))
+            groups.append((facts?.hash, key, CoverGroup(representative: item, ids: [item.id], bytes: facts?.bytes)))
         }
     }
     return groups.map(\.group).sorted { $0.count > $1.count }
@@ -222,17 +220,12 @@ struct ArtworkInspector: View {
         VStack(spacing: 8) {
             if withArt.isEmpty {
                 emptyState(count: items.count)
-            } else if groups.count > 1 {
-                fannedStack
-                caption("\(groups.count) different covers" + (missing > 0 ? " · \(missing) \(missing == 1 ? "file has" : "files have") none" : ""))
-                useForAll(count: items.count)
+            } else if !groups.isEmpty && (groups.count > 1 || (missing > 0 && items.count > 1)) {
+                CoverBrowser(ids: ids, groups: groups, missingIDs: items.filter { !$0.hasCover }.map(\.id))
             } else if let front = withArt.first {
                 cover(front)
                 caption(coverCaption(front, bytes: groups.first?.bytes))
-                if missing > 0 {
-                    caption("\(missing) of \(items.count) files have no artwork")
-                    useForAll(count: items.count)
-                } else if items.count > 1 {
+                if items.count > 1 {
                     caption("Same cover on all \(items.count) files")
                 }
             }
@@ -264,36 +257,6 @@ struct ArtworkInspector: View {
             .accessibilityElement()
             .accessibilityLabel("Artwork, \(item.technical["cover_info"] ?? "")")
             .accessibilityHint("Drop or paste an image to replace it")
-    }
-
-    /// Up to three distinct covers, fanned out with the most common in front.
-    private var fannedStack: some View {
-        let shown = Array(groups.prefix(3))
-        let angles: [Double] = [-7, 7, 0]
-        let offsets: [CGFloat] = [-22, 22, 0]
-        return ZStack {
-            ForEach(Array(shown.enumerated().reversed()), id: \.element.id) { index, group in
-                let slot = shown.count == 1 ? 2 : (index == 0 ? 2 : index - 1)
-                ArtworkImage(item: group.representative, thumbnail: true, keepAspect: false)
-                    .aspectRatio(1, contentMode: .fill)
-                    .frame(width: 150, height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
-                    .rotationEffect(.degrees(angles[slot]))
-                    .offset(x: offsets[slot])
-            }
-        }
-        .frame(height: 175)
-        .frame(maxWidth: .infinity)
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(targeted ? Color.accentColor : .clear, lineWidth: 3)
-        }
-        .focusable()
-        .artworkDropTarget(ids: ids, targeted: $targeted)
-        .contextMenu { ArtworkMenuItems(model: model, ids: ids) }
-        .accessibilityElement()
-        .accessibilityLabel("\(groups.count) different covers")
     }
 
     private func emptyState(count: Int) -> some View {
@@ -335,19 +298,6 @@ struct ArtworkInspector: View {
         }
     }
 
-    private func useForAll(count: Int) -> some View {
-        Button {
-            guard let front = groups.first?.representative ?? model.items(ids).first(where: \.hasCover) else { return }
-            model.copyArtwork(from: front.id, to: ids, actionName: "Use Cover for All")
-        } label: {
-            Text("Use This Cover for All \(count)")
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-        }
-        .help("Write the front cover into every selected file. You can undo this.")
-    }
-
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.callout)
@@ -355,6 +305,194 @@ struct ArtworkInspector: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
+    }
+}
+
+/// Browses the distinct covers in a multi-selection: a large cover with previous/next buttons and ←/→ keys,
+/// "Cover 1 of 3 · used by 5 files", a strip of thumbnails (plus "No artwork" when some files have none),
+/// and a button that applies the shown cover to every selected file.
+struct CoverBrowser: View {
+    let ids: [UUID]
+    let groups: [CoverGroup]
+    let missingIDs: [UUID]
+    @Environment(LibraryModel.self) private var model
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @AppStorage("artworkKeepAspect") private var keepAspect = true
+    @State private var index = 0
+    @State private var hovering = false
+    @State private var targeted = false
+    @FocusState private var focused: Bool
+
+    /// Distinct covers, then a "No artwork" entry when some files have none.
+    private var count: Int { groups.count + (missingIDs.isEmpty ? 0 : 1) }
+    private var shownGroup: CoverGroup? { index < groups.count ? groups[index] : nil }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                if let group = shownGroup {
+                    ArtworkImage(item: group.representative, thumbnail: false, keepAspect: keepAspect)
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                } else {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(.quaternary.opacity(0.6))
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay {
+                            VStack(spacing: 4) {
+                                Image(systemName: "photo").font(.title2)
+                                Text("No artwork").font(.callout)
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                }
+                if count > 1 && (hovering || focused || voiceOver) {
+                    HStack {
+                        stepButton(-1)
+                        Spacer()
+                        stepButton(1)
+                    }
+                    .padding(6)
+                }
+            }
+            .frame(maxWidth: 240)
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(targeted ? Color.accentColor : .clear, lineWidth: 3)
+            }
+            .frame(maxWidth: .infinity)
+            .onHover { hovering = $0 }
+            .focusable()
+            .focused($focused)
+            .onKeyPress(.leftArrow) { step(-1); return .handled }
+            .onKeyPress(.rightArrow) { step(1); return .handled }
+            .artworkDropTarget(ids: ids, targeted: $targeted)
+            .contextMenu {
+                ArtworkMenuItems(model: model, ids: ids)
+                Divider()
+                Toggle("Keep Aspect Ratio", isOn: $keepAspect)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(positionText)
+            .accessibilityHint("Use the arrow keys or the adjustable action to see the other covers")
+            .accessibilityAdjustableAction { direction in
+                step(direction == .increment ? 1 : -1)
+            }
+
+            Text(positionText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+
+            thumbnailStrip
+
+            Button(action: applyShown) {
+                Text(applyTitle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            .help(shownGroup == nil
+                  ? "Remove the artwork from every selected file. You can undo this."
+                  : "Write the shown cover into every selected file. You can undo this.")
+        }
+        .onChange(of: groups.map(\.id)) { _, _ in index = min(index, max(count - 1, 0)); publish() }
+        .onAppear(perform: publish)
+        .onDisappear { model.shownCoverSourceID = nil }
+    }
+
+    private var positionText: String {
+        if let group = shownGroup {
+            let size = group.representative.technical["cover_info"].map { " · \($0)" } ?? ""
+            return "Cover \(index + 1) of \(groups.count) · used by \(group.count) \(group.count == 1 ? "file" : "files")\(size)"
+        }
+        return "No artwork · \(missingIDs.count) \(missingIDs.count == 1 ? "file" : "files")"
+    }
+
+    private var applyTitle: String {
+        shownGroup == nil ? "Remove Artwork from All \(ids.count)" : "Use This Cover for All \(ids.count)"
+    }
+
+    private var thumbnailStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { offset, group in
+                        thumbnailButton(offset, label: "Cover \(offset + 1), used by \(group.count) \(group.count == 1 ? "file" : "files")") {
+                            ArtworkThumbnail(item: group.representative, size: 36, cornerRadius: 4)
+                        }
+                    }
+                    if !missingIDs.isEmpty {
+                        thumbnailButton(groups.count, label: "No artwork, \(missingIDs.count) \(missingIDs.count == 1 ? "file" : "files")") {
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                                .frame(width: 36, height: 36)
+                                .overlay { Image(systemName: "photo").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                .padding(4)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: index) { _, newIndex in
+                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(newIndex, anchor: .center) }
+            }
+        }
+    }
+
+    private func thumbnailButton(_ offset: Int, label: String, @ViewBuilder content: () -> some View) -> some View {
+        Button {
+            select(offset)
+        } label: {
+            content()
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(offset == index ? Color.accentColor : .clear, lineWidth: 2)
+                        .padding(-3)
+                }
+        }
+        .buttonStyle(.plain)
+        .id(offset)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(offset == index ? [.isSelected] : [])
+    }
+
+    private func stepButton(_ delta: Int) -> some View {
+        Button { step(delta) } label: {
+            Image(systemName: delta < 0 ? "chevron.left.circle.fill" : "chevron.right.circle.fill")
+                .font(.title2)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.45))
+        }
+        .buttonStyle(.plain)
+        .help(delta < 0 ? "Previous cover (←)" : "Next cover (→)")
+        .accessibilityLabel(delta < 0 ? "Previous cover" : "Next cover")
+    }
+
+    private func step(_ delta: Int) {
+        guard count > 1 else { return }
+        select((index + delta + count) % count)
+    }
+
+    private func select(_ newIndex: Int) {
+        index = newIndex
+        publish()
+    }
+
+    private func publish() {
+        model.shownCoverSourceID = shownGroup?.representative.id
+    }
+
+    private func applyShown() {
+        if let group = shownGroup {
+            model.copyArtwork(from: group.representative.id, to: ids, actionName: "Use Cover for All")
+        } else {
+            model.removeArtwork(ids)
+        }
     }
 }
 

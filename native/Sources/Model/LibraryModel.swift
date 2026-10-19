@@ -30,6 +30,8 @@ final class LibraryModel {
     var quickLookURL: URL?
     var editingCell: CellRef?
     var selectedAlbumID: String?
+    /// The cover shown in the inspector's cover browser, which "Use Shown Cover for All" applies.
+    var shownCoverSourceID: UUID?
     /// Custom field names added from the inspector during this session, shown even before they have a value.
     var extraInspectorFields: [String] = []
 

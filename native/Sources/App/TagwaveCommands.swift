@@ -148,8 +148,9 @@ struct ArtworkMenuItems: View {
         Button("Find Artwork Online…") { model.findArtwork(for: ids) }
         Button("Choose Image…") { model.chooseArtwork(for: ids) }
         if ids.count > 1 {
-            Button("Use First Cover for All \(ids.count)") {
-                if let source = ids.first(where: { model.item($0)?.hasCover == true }) {
+            Button("Use Shown Cover for All \(ids.count)") {
+                let shown = model.shownCoverSourceID.flatMap { ids.contains($0) ? $0 : nil }
+                if let source = shown ?? ids.first(where: { model.item($0)?.hasCover == true }) {
                     model.copyArtwork(from: source, to: ids, actionName: "Use Cover for All")
                 }
             }
