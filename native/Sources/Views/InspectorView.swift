@@ -1,52 +1,84 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// One scrolling sheet with collapsible Artwork, Tags and File sections, like Finder's Get Info.
 struct InspectorView: View {
     @Environment(LibraryModel.self) private var model
+    @AppStorage(InspectorSectionID.artwork.storageKey) private var artworkExpanded = true
+    @AppStorage(InspectorSectionID.tags.storageKey) private var tagsExpanded = true
+    @AppStorage(InspectorSectionID.file.storageKey) private var fileExpanded = false
 
     var body: some View {
-        @Bindable var model = model
         let ids = model.selectedIDs
-        VStack(spacing: 0) {
-            Picker("Inspector", selection: $model.inspectorTab) {
-                ForEach(InspectorTab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+        if ids.isEmpty {
+            ContentUnavailableView("No Selection", systemImage: "music.note",
+                                   description: Text(model.items.isEmpty ? "Open some music to edit its tags." : "Select one or more files to edit their tags."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let items = model.items(ids)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    InspectorHeader(items: items)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
 
-            Divider()
-
-            if ids.isEmpty {
-                ContentUnavailableView("No Selection", systemImage: "music.note",
-                                       description: Text(model.items.isEmpty ? "Open some music to edit its tags." : "Select one or more files to edit their tags."))
-                    .frame(maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    Group {
-                        switch model.inspectorTab {
-                        case .tags: TagsInspector(ids: ids)
-                        case .artwork: ArtworkInspector(ids: ids)
-                        case .file: FileInspector(ids: ids)
-                        }
+                    InspectorSection(title: "Artwork", isExpanded: $artworkExpanded) {
+                        ArtworkHeaderActions(ids: ids, compact: !artworkExpanded)
+                    } collapsed: {
+                        ArtworkStrip(ids: ids)
+                    } content: {
+                        ArtworkInspector(ids: ids)
                     }
-                    .padding(14)
+
+                    InspectorSection(title: "Tags", isExpanded: $tagsExpanded) {
+                        EmptyView()
+                    } collapsed: {
+                        Text(tagSummary(items))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    } content: {
+                        TagsInspector(ids: ids)
+                    }
+
+                    InspectorSection(title: "File", isExpanded: $fileExpanded) {
+                        EmptyView()
+                    } collapsed: {
+                        Text(FileInspector.summary(items))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    } content: {
+                        FileInspector(ids: ids)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func tagSummary(_ items: [AudioItem]) -> String {
+        let artist = model.fieldValue("artist", ids: items.map(\.id))
+        let album = model.fieldValue("album", ids: items.map(\.id))
+        let parts = [artist, album].compactMap { value -> String? in
+            if case .value(let text) = value, !text.isEmpty { return text }
+            return nil
+        }
+        return parts.isEmpty ? "No artist or album" : parts.joined(separator: " — ")
     }
 }
 
 // MARK: Fields
 
-/// A text field bound to one tag across several files. Shows "Mixed" when they differ.
+/// A text field bound to one tag across several files. Shows "Multiple values" when they differ.
 /// Edits are staged (undoably) when the field loses focus or Return is pressed, to the files
 /// that were selected when editing began.
 struct InspectorField: View {
     let field: String
     let ids: [UUID]
     var placeholder = ""
+    /// Shown when the files disagree. Narrow fields (track and disc numbers) use a shorter word.
+    var mixedPrompt = "Multiple values"
 
     @Environment(LibraryModel.self) private var model
     @State private var draft = ""
@@ -55,7 +87,7 @@ struct InspectorField: View {
 
     var body: some View {
         let value = model.fieldValue(field, ids: ids)
-        TextField(displayName(field), text: $draft, prompt: Text(value.isMixed ? "Mixed" : placeholder))
+        TextField(displayName(field), text: $draft, prompt: Text(value.isMixed ? mixedPrompt : placeholder))
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .focused($focused)
@@ -74,6 +106,7 @@ struct InspectorField: View {
                 }
             }
             .onSubmit(commit)
+            .help(value.isMixed ? "Multiple values" : draft)
             .contextMenu {
                 Button("Clear for \(ids.count == 1 ? "This File" : "All \(ids.count) Files")") {
                     model.setField(field, value: "", ids: ids)
@@ -108,7 +141,7 @@ struct FormRow<Content: View>: View {
     }
 }
 
-// MARK: Tags tab
+// MARK: Tags section
 
 struct TagsInspector: View {
     let ids: [UUID]
@@ -120,25 +153,23 @@ struct TagsInspector: View {
     var body: some View {
         let items = model.items(ids)
         let extraKeys = Set(items.flatMap { $0.tags.keys }).subtracting(commonFields).union(model.extraInspectorFields).sorted()
-        VStack(alignment: .leading, spacing: 14) {
-            SelectionHeader(items: items)
-
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 7) {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(primaryFields, id: \.self) { field in
                     FormRow(label: displayName(field)) { InspectorField(field: field, ids: ids) }
                 }
                 FormRow(label: "Track") {
                     HStack(spacing: 6) {
-                        InspectorField(field: "track.number", ids: ids)
+                        InspectorField(field: "track.number", ids: ids, mixedPrompt: "Multiple")
                         Text("of").foregroundStyle(.secondary)
-                        InspectorField(field: "track.total", ids: ids)
+                        InspectorField(field: "track.total", ids: ids, mixedPrompt: "Multiple")
                     }
                 }
                 FormRow(label: "Disc") {
                     HStack(spacing: 6) {
-                        InspectorField(field: "disc.number", ids: ids)
+                        InspectorField(field: "disc.number", ids: ids, mixedPrompt: "Multiple")
                         Text("of").foregroundStyle(.secondary)
-                        InspectorField(field: "disc.total", ids: ids)
+                        InspectorField(field: "disc.total", ids: ids, mixedPrompt: "Multiple")
                     }
                 }
             }
@@ -207,144 +238,68 @@ struct TagsInspector: View {
     }
 }
 
-struct SelectionHeader: View {
+/// Title and filename for one file; the count plus shared album and artist for several.
+struct InspectorHeader: View {
     let items: [AudioItem]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ArtworkThumbnail(item: items.first { $0.hasCover }, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                if items.count == 1, let item = items.first {
-                    Text(item.tags["title"].flatMap { $0.isEmpty ? nil : $0 } ?? item.url.deletingPathExtension().lastPathComponent)
-                        .font(.headline)
-                        .lineLimit(2)
-                    Text(item.url.lastPathComponent)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } else {
-                    Text("\(items.count) files selected").font(.headline)
-                    Text(artworkSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var artworkSummary: String {
-        let withArt = items.filter(\.hasCover).count
-        if withArt == 0 { return "No artwork" }
-        if withArt == items.count { return "All have artwork" }
-        return "\(withArt) of \(items.count) have artwork"
-    }
-}
-
-// MARK: Artwork tab
-
-struct ArtworkInspector: View {
-    let ids: [UUID]
     @Environment(LibraryModel.self) private var model
-    @AppStorage("artworkKeepAspect") private var keepAspect = true
-    @State private var dropTargeted = false
 
     var body: some View {
-        let items = model.items(ids)
-        let shown = items.first { $0.hasCover }
-        VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(.quaternary.opacity(0.5))
-                if let shown {
-                    ArtworkImage(item: shown, thumbnail: false, keepAspect: keepAspect)
-                        .padding(6)
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "photo.badge.plus").font(.largeTitle)
-                        Text("Drop an image here").font(.callout)
-                    }
+        VStack(alignment: .leading, spacing: 2) {
+            if items.count == 1, let item = items.first {
+                Text(item.tags["title"].flatMap { $0.isEmpty ? nil : $0 } ?? item.url.deletingPathExtension().lastPathComponent)
+                    .font(.headline)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Text(item.url.lastPathComponent)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                }
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3)
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .dropDestination(for: URL.self) { urls, _ in
-                guard let image = urls.first(where: { url in LibraryModel.imageTypes.contains { UTType(filenameExtension: url.pathExtension)?.conforms(to: $0) ?? false } }) else { return false }
-                model.setArtwork(from: image, for: ids)
-                return true
-            } isTargeted: { dropTargeted = $0 }
-            .contextMenu {
-                ArtworkMenuItems(model: model, ids: ids)
-                Divider()
-                Toggle("Keep Aspect Ratio", isOn: $keepAspect)
-            }
-
-            Text(artworkCaption(items: items, shown: shown))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            // Full labels, never "Cho…": the main action gets its own row, and the rest stack when the
-            // inspector is too narrow to fit them side by side.
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    model.findArtwork(for: ids)
-                } label: {
-                    Label("Find Artwork Online…", systemImage: "magnifyingglass")
-                        .frame(maxWidth: .infinity)
-                }
-                .help("Search Apple Music, Deezer, the Cover Art Archive and more for high-resolution artwork (⇧⌘A)")
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { secondaryButtons }
-                    VStack(alignment: .leading, spacing: 6) { secondaryButtons }
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(item.url.path)
+            } else {
+                Text("\(items.count) files selected").font(.headline)
+                if !shared.isEmpty {
+                    Text(shared)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
-            .controlSize(.regular)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private var secondaryButtons: some View {
-        Button {
-            model.chooseArtwork(for: ids)
-        } label: {
-            Text("Choose…").fixedSize().frame(maxWidth: .infinity)
+    /// "Album — Artist" when every selected file agrees on them.
+    private var shared: String {
+        let ids = items.map(\.id)
+        let values = ["album", "album_artist", "artist"].compactMap { field -> String? in
+            if case .value(let text) = model.fieldValue(field, ids: ids), !text.isEmpty { return text }
+            return nil
         }
-        .help("Choose an image file")
-        Button {
-            model.pasteArtwork(ids)
-        } label: {
-            Text("Paste").fixedSize().frame(maxWidth: .infinity)
-        }
-        .help("Use the image on the clipboard")
-        Menu {
-            ArtworkMenuItems(model: model, ids: ids)
-            Divider()
-            Toggle("Keep Aspect Ratio", isOn: $keepAspect)
-        } label: {
-            Text("More")
-        }
-        .fixedSize()
-        .help("Copy, save, resize or remove artwork")
-    }
-
-    private func artworkCaption(items: [AudioItem], shown: AudioItem?) -> String {
-        let withArt = items.filter(\.hasCover).count
-        let info = shown?.technical["cover_info"] ?? ""
-        if items.count == 1 { return shown == nil ? "No artwork" : info }
-        if withArt == 0 { return "None of the \(items.count) files have artwork" }
-        return "\(withArt) of \(items.count) files have artwork" + (info.isEmpty ? "" : " · showing \(info)")
+        var seen = Set<String>()
+        return values.filter { seen.insert($0).inserted }.prefix(2).joined(separator: " — ")
     }
 }
 
-// MARK: File tab
+// MARK: File section
 
 struct FileInspector: View {
     let ids: [UUID]
     @Environment(LibraryModel.self) private var model
+
+    /// "MP3 · 320 kbps · 4:12" for one file; count, formats and total time for several.
+    static func summary(_ items: [AudioItem]) -> String {
+        if items.count == 1, let item = items.first {
+            if item.hasError { return "Couldn't be read" }
+            return [item.url.pathExtension.uppercased(), item.technical["bitrate"] ?? "", item.technical["duration"] ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        let formats = Set(items.map { $0.url.pathExtension.uppercased() }).sorted().joined(separator: ", ")
+        let seconds = items.reduce(0) { $0 + (Int($1.technical["duration_seconds"] ?? "") ?? 0) }
+        return "\(items.count) files · \(formats) · \(MediaTools.formatDuration(Double(seconds)))"
+    }
 
     var body: some View {
         let items = model.items(ids)
@@ -356,7 +311,7 @@ struct FileInspector: View {
                         .font(.callout)
                         .textSelection(.enabled)
                 }
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                     info("Name", item.url.lastPathComponent)
                     info("Folder", item.url.deletingLastPathComponent().path)
                     info("Format", item.technical["format"] ?? "")
@@ -370,7 +325,7 @@ struct FileInspector: View {
                     info("Artwork", item.technical["cover_info"] ?? "None")
                 }
             } else {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                     info("Files", "\(items.count)")
                     info("Formats", Set(items.map { $0.url.pathExtension.uppercased() }).sorted().joined(separator: ", "))
                     info("Duration", MediaTools.formatDuration(Double(items.reduce(0) { $0 + (Int($1.technical["duration_seconds"] ?? "") ?? 0) })))
@@ -399,8 +354,10 @@ struct FileInspector: View {
                 .gridColumnAlignment(.trailing)
             Text(value.isEmpty ? "—" : value)
                 .textSelection(.enabled)
-                .lineLimit(3)
+                .lineLimit(4)
                 .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(value)
         }
     }
 }

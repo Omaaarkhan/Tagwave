@@ -62,13 +62,6 @@ enum ViewMode: String, CaseIterable, Identifiable {
     var symbol: String { self == .files ? "list.bullet" : "square.grid.2x2" }
 }
 
-enum InspectorTab: String, CaseIterable, Identifiable {
-    case tags = "Tags"
-    case artwork = "Artwork"
-    case file = "File"
-    var id: String { rawValue }
-}
-
 struct LogEntry: Identifiable {
     let id = UUID()
     let date = Date()

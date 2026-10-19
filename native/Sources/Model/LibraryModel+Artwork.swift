@@ -17,30 +17,15 @@ extension LibraryModel {
         setArtwork(from: image, for: ids)
     }
 
-    /// Embeds an image file. Asks first when it would replace existing artwork.
+    /// Embeds an image file as the front cover. Undoable, so it doesn't ask before replacing artwork.
     func setArtwork(from image: URL, for ids: [UUID]) {
-        let targets = items(ids)
-        guard !targets.isEmpty else { return }
-        let replacing = targets.filter(\.hasCover).count
-        let run = { [weak self] in
-            guard let self else { return }
-            Task {
-                guard let prepared = await Self.prepareImage(image) else {
-                    self.alert = AlertInfo(title: "Unsupported image", message: "\(image.lastPathComponent) couldn't be read as an image.")
-                    return
-                }
-                self.runFileOperation("Set artwork", ids: ids) { item in
-                    try MediaTools.replaceCover(on: item.url, image: prepared)
-                }
+        guard !ids.isEmpty else { return }
+        Task {
+            guard let prepared = await Self.prepareImage(image), let data = try? Data(contentsOf: prepared) else {
+                self.alert = AlertInfo(title: "Unsupported image", message: "\(image.lastPathComponent) couldn't be read as an image.")
+                return
             }
-        }
-        if replacing > 0 {
-            confirmation = PendingConfirmation(
-                title: "Replace artwork on \(replacing) \(plural(replacing))?",
-                message: "This writes \(image.lastPathComponent) into \(targets.count) \(plural(targets.count)) now and can't be undone.",
-                actionTitle: "Replace Artwork", action: run)
-        } else {
-            run()
+            self.writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Set Artwork")
         }
     }
 
@@ -58,19 +43,11 @@ extension LibraryModel {
         }
     }
 
-    func confirmRemoveArtwork(_ ids: [UUID]) {
-        let targets = items(ids).filter(\.hasCover)
+    /// Removes embedded artwork. Undoable.
+    func removeArtwork(_ ids: [UUID]) {
+        let targets = items(ids).filter(\.hasCover).map(\.id)
         guard !targets.isEmpty else { return }
-        let targetIDs = targets.map(\.id)
-        confirmation = PendingConfirmation(
-            title: "Remove artwork from \(targets.count) \(plural(targets.count))?",
-            message: "The embedded artwork is deleted from the files now. This can't be undone.",
-            actionTitle: "Remove Artwork"
-        ) { [weak self] in
-            self?.runFileOperation("Remove artwork", ids: targetIDs) { item in
-                try MediaTools.removeCover(from: item.url)
-            }
-        }
+        writeCovers(Dictionary(uniqueKeysWithValues: targets.map { ($0, Data?.none) }), actionName: "Remove Artwork")
     }
 
     func copyArtworkToPasteboard(_ id: UUID?) {
@@ -137,34 +114,24 @@ extension LibraryModel {
         }
     }
 
-    /// Copies one file's artwork into others (the album health fix).
-    func copyArtwork(from sourceID: UUID, to ids: [UUID]) {
+    /// Copies one file's artwork into others (the album health fix, and "Use This Cover for All"). Undoable.
+    func copyArtwork(from sourceID: UUID, to ids: [UUID], actionName: String = "Copy Artwork") {
         guard let source = item(sourceID), source.hasCover else { return }
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-copy-\(UUID().uuidString)")
-        do {
-            let data = try MediaTools.coverData(from: source.url)
-            let file = destination.appendingPathExtension(data.starts(with: [0x89, 0x50]) ? "png" : "jpg")
-            try data.write(to: file)
-            runFileOperation("Copy artwork", ids: ids) { item in
-                try MediaTools.replaceCover(on: item.url, image: file)
+        let url = source.url
+        Task {
+            let data = await Self.runConcurrently([url], width: 1) { try? MediaTools.coverData(from: $0) }.first ?? nil
+            guard let data else {
+                self.alert = AlertInfo(title: "Couldn't copy artwork", message: "The artwork in \(url.lastPathComponent) couldn't be read.")
+                return
             }
-        } catch {
-            showError(error, title: "Couldn't copy artwork")
+            let targets = ids.filter { $0 != sourceID }
+            self.writeCovers(Dictionary(uniqueKeysWithValues: targets.map { ($0, Optional(data)) }), actionName: actionName)
         }
     }
 
-    /// Embeds downloaded image data (from a release lookup).
+    /// Embeds downloaded image data (from a release lookup). Undoable.
     func embedArtwork(_ data: Data, ids: [UUID]) {
-        let ext = data.starts(with: [0x89, 0x50]) ? "png" : "jpg"
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-release-\(UUID().uuidString).\(ext)")
-        do {
-            try data.write(to: file)
-            runFileOperation("Embed release artwork", ids: ids) { item in
-                try MediaTools.replaceCover(on: item.url, image: file)
-            }
-        } catch {
-            showError(error, title: "Couldn't embed artwork")
-        }
+        writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Embed Release Artwork")
     }
 
     func adjustArtwork(_ options: CoverAdjustment, ids: [UUID]) {

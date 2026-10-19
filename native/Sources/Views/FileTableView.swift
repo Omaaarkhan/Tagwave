@@ -122,7 +122,7 @@ struct FileTableView: View {
     private func beginEditing(_ ids: Set<UUID>) {
         guard ids.count == 1, let id = ids.first else {
             model.showInspector = true
-            model.inspectorTab = .tags
+            UserDefaults.standard.set(true, forKey: InspectorSectionID.tags.storageKey)
             return
         }
         let fromKeyboard = NSApp.currentEvent?.type == .keyDown

@@ -24,7 +24,6 @@ final class LibraryModel {
     var sortOrder: [FieldComparator] = [FieldComparator(field: "path")]
     var viewMode: ViewMode = .files
     var showInspector = true
-    var inspectorTab: InspectorTab = .tags
     var activeSheet: ActiveSheet?
     var alert: AlertInfo?
     var confirmation: PendingConfirmation?

@@ -32,7 +32,14 @@ actor AsyncLimiter {
 final class ArtworkCache {
     static let shared = ArtworkCache()
 
+    /// Facts about an embedded cover, learned while decoding it.
+    struct CoverFacts: Sendable {
+        var bytes: Int
+        var hash: UInt64?
+    }
+
     private let images = NSCache<NSString, NSImage>()
+    private var facts: [String: CoverFacts] = [:]
     private let colors = NSCache<NSString, NSColor>()
     private var inflight: [String: Task<NSImage?, Never>] = [:]
     private let limiter = AsyncLimiter(limit: 4)
@@ -43,6 +50,16 @@ final class ArtworkCache {
 
     private func key(_ item: AudioItem, thumbnail: Bool) -> String {
         "\(item.id.uuidString)-\(item.artworkRevision)-\(thumbnail ? "t" : "f")"
+    }
+
+    private func factsKey(_ item: AudioItem) -> String { "\(item.id.uuidString)-\(item.artworkRevision)" }
+
+    /// Byte size and perceptual hash of an item's embedded cover. Loads the thumbnail if it hasn't been yet.
+    func coverFacts(for item: AudioItem) async -> CoverFacts? {
+        guard item.hasCover else { return nil }
+        if let known = facts[factsKey(item)] { return known }
+        _ = await image(for: item, thumbnail: true)
+        return facts[factsKey(item)]
     }
 
     func cachedImage(for item: AudioItem, thumbnail: Bool) -> NSImage? {
@@ -56,10 +73,12 @@ final class ArtworkCache {
         if let running = inflight[key] { return await running.value }
         let url = item.url
         let limiter = limiter
+        let factsKey = factsKey(item)
         let task = Task<NSImage?, Never> {
             await limiter.acquire()
-            let image = await Self.decode(url: url, thumbnail: thumbnail)
+            let (image, learned) = await Self.decode(url: url, thumbnail: thumbnail)
             await limiter.release()
+            if let learned { self.facts[factsKey] = learned }
             return image
         }
         inflight[key] = task
@@ -85,22 +104,23 @@ final class ArtworkCache {
         return color
     }
 
-    nonisolated private static func decode(url: URL, thumbnail: Bool) async -> NSImage? {
+    nonisolated private static func decode(url: URL, thumbnail: Bool) async -> (NSImage?, CoverFacts?) {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let data = try? MediaTools.coverData(from: url) else {
-                    continuation.resume(returning: nil)
+                    continuation.resume(returning: (nil, nil))
                     return
                 }
+                let learned = CoverFacts(bytes: data.count, hash: thumbnail ? averageHash(data) : nil)
                 if thumbnail, let source = CGImageSourceCreateWithData(data as CFData, nil),
                    let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                        kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceThumbnailMaxPixelSize: 360,
                        kCGImageSourceCreateThumbnailWithTransform: true
                    ] as CFDictionary) {
-                    continuation.resume(returning: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+                    continuation.resume(returning: (NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)), learned))
                 } else {
-                    continuation.resume(returning: NSImage(data: data))
+                    continuation.resume(returning: (NSImage(data: data), learned))
                 }
             }
         }

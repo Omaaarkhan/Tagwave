@@ -15,11 +15,7 @@ extension LibraryModel {
         case .missingArtwork(let sourceID, _):
             let missing = album.items.filter { !$0.hasCover }.map(\.id)
             if let sourceID {
-                confirmation = PendingConfirmation(
-                    title: "Copy artwork to \(missing.count) \(missing.count == 1 ? "track" : "tracks")?",
-                    message: "The artwork from \(item(sourceID)?.url.lastPathComponent ?? "another track") is written into the files now.",
-                    actionTitle: "Copy Artwork", isDestructive: false
-                ) { [weak self] in self?.copyArtwork(from: sourceID, to: missing) }
+                copyArtwork(from: sourceID, to: missing)
             } else {
                 findArtwork(for: album.itemIDs)
             }

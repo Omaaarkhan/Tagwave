@@ -58,6 +58,9 @@ struct TagwaveCommands: Commands {
             Divider()
             Button(model.showInspector ? "Hide Inspector" : "Show Inspector") { model.showInspector.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+            Menu("Inspector Sections") {
+                InspectorSectionToggles()
+            }
             Divider()
         }
 
@@ -80,7 +83,7 @@ struct TagwaveCommands: Commands {
             Divider()
             Button("Edit All Tags") {
                 model.showInspector = true
-                model.inspectorTab = .tags
+                UserDefaults.standard.set(true, forKey: InspectorSectionID.tags.storageKey)
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
             }
@@ -144,6 +147,14 @@ struct ArtworkMenuItems: View {
     var body: some View {
         Button("Find Artwork Online…") { model.findArtwork(for: ids) }
         Button("Choose Image…") { model.chooseArtwork(for: ids) }
+        if ids.count > 1 {
+            Button("Use First Cover for All \(ids.count)") {
+                if let source = ids.first(where: { model.item($0)?.hasCover == true }) {
+                    model.copyArtwork(from: source, to: ids, actionName: "Use Cover for All")
+                }
+            }
+            .disabled(!hasArtwork)
+        }
         Button("Paste Image") { model.pasteArtwork(ids) }
         Divider()
         Button("Copy Image") { model.copyArtworkToPasteboard(ids.first { model.item($0)?.hasCover == true }) }
@@ -171,7 +182,7 @@ struct ArtworkMenuItems: View {
         }
         .disabled(!hasArtwork)
         Divider()
-        Button("Remove Artwork…", role: .destructive) { model.confirmRemoveArtwork(ids) }
+        Button("Remove Artwork", role: .destructive) { model.removeArtwork(ids) }
             .disabled(!hasArtwork)
     }
 }
