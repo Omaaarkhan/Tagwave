@@ -41,7 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { Self.showMainWindowIfNeeded() }
+        MainActor.assumeIsolated {
+            TitleBarDoubleClick.install()
+            Self.showMainWindowIfNeeded()
+        }
     }
 
     /// The content view sets `openHandler` when it appears; if it hasn't shortly after launch, open the window.
