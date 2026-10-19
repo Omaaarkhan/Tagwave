@@ -53,7 +53,6 @@ enum Prefs {
     static let tagToTagFormat = "tagToTagFormat"
     static let organizePattern = "organizePattern"
     static let artworkMinimumSize = "artworkMinimumSize"
-    static let artworkResize = "artworkResize"
     static let artworkResizeSize = "artworkResizeSize"
     static let artworkQuality = "artworkQuality"
 
@@ -73,7 +72,6 @@ enum Prefs {
             filenamePattern: defaultFilenamePattern,
             tagToTagFormat: defaultTagToTagFormat,
             artworkMinimumSize: 1000,
-            artworkResize: true,
             artworkResizeSize: 1400,
             artworkQuality: 90
         ])

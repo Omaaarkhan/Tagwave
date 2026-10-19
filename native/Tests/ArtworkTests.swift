@@ -34,9 +34,10 @@ private func syncAwait<T: Sendable>(_ work: @escaping @Sendable () async -> T) -
     return result!
 }
 
-private func makeImage(width: Int, height: Int, type: UTType, pattern: Int = 0) -> Data {
+private func makeImage(width: Int, height: Int, type: UTType, pattern: Int = 0,
+                       space: CGColorSpace = CGColorSpaceCreateDeviceRGB(), orientation: Int? = nil) -> Data {
     let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                            space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     context.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.8, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     context.setFillColor(CGColor(red: 1, green: 0.9, blue: 0.2, alpha: 1))
@@ -48,7 +49,9 @@ private func makeImage(width: Int, height: Int, type: UTType, pattern: Int = 0) 
     }
     let output = NSMutableData()
     let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.8]
+    if let orientation { props[kCGImagePropertyOrientation] = orientation }
+    CGImageDestinationAddImage(destination, context.makeImage()!, props as CFDictionary)
     CGImageDestinationFinalize(destination)
     return output as Data
 }
@@ -136,12 +139,7 @@ func runArtworkTests() {
     expectTrue(imagePixelSize(png).map { $0 == (640, 480) } ?? false, "PNG header size")
     expectTrue(imagePixelSize(jpeg).map { $0 == (1600, 1600) } ?? false, "JPEG header size")
     expectTrue(imagePixelSize(jpeg.prefix(8)) == nil, "truncated header gives nil")
-    let resized = try? prepareArtworkJPEG(jpeg, maxSide: 1400, quality: 0.9)
-    expectTrue(resized.flatMap(imagePixelSize).map { $0 == (1400, 1400) } ?? false, "resized to 1400")
-    expectTrue((try? prepareArtworkJPEG(jpeg, maxSide: nil, quality: 0.9)) == jpeg, "unresized JPEG kept byte for byte")
-    let converted = try? prepareArtworkJPEG(png, maxSide: 1400, quality: 0.9)
-    expectTrue(converted?.starts(with: [0xFF, 0xD8]) == true, "PNG converted to JPEG")
-    expectTrue(converted.flatMap(imagePixelSize).map { $0 == (640, 480) } ?? false, "small image never enlarged")
+    runSpotifyProfileTests(jpeg: jpeg, png: png)
     let smallCopy = makeImage(width: 300, height: 300, type: .jpeg)
     let other = makeImage(width: 300, height: 300, type: .jpeg, pattern: 1)
     if let h1 = averageHash(jpeg), let h2 = averageHash(smallCopy), let h3 = averageHash(other) {
@@ -202,4 +200,57 @@ func runArtworkTests() {
     expectTrue(lowIssues.contains { if case .lowResArtwork(500) = $0.kind { return true } else { return false } }, "low-res artwork flagged")
     lowRes.technical["cover_px"] = "1400"
     expectTrue(!albumHealth(groupAlbums([lowRes]).first!, minimumArtworkSize: 1000).contains { if case .lowResArtwork = $0.kind { return true } else { return false } }, "large artwork not flagged")
+}
+
+private func imageProperties(_ data: Data) -> [CFString: Any] {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return [:] }
+    return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+}
+
+private func size(_ result: SpotifyArtwork.Result?) -> String {
+    result.map { "\($0.width)x\($0.height)" } ?? "failed"
+}
+
+func runSpotifyProfileTests(jpeg: Data, png: Data) {
+    // Crop: a 4:3 image becomes a centred square; never enlarged past its short side.
+    let wide = makeImage(width: 1600, height: 1200, type: .png)
+    expect(size(try? SpotifyArtwork.prepare(wide)), "1200x1200", "non-square is center-cropped, not enlarged")
+    let nearSquare = makeImage(width: 1000, height: 1008, type: .png)
+    expect(size(try? SpotifyArtwork.prepare(nearSquare)), "1000x1008", "within 1% of square is left uncropped")
+    // Resize: shrink to the long side, never upscale, warn below 640.
+    let big = makeImage(width: 3000, height: 3000, type: .jpeg)
+    expect(size(try? SpotifyArtwork.prepare(big)), "1400x1400", "shrinks to 1400 by default")
+    expect(size(try? SpotifyArtwork.prepare(big, options: .init(maxSide: 3000))), "3000x3000", "Max preset keeps 3000")
+    let small = try? SpotifyArtwork.prepare(makeImage(width: 500, height: 500, type: .jpeg))
+    expect(size(small), "500x500", "small art is never upscaled")
+    expectTrue(small?.warning?.contains("640") == true, "small art warns about Spotify's minimum")
+    expectTrue((try? SpotifyArtwork.prepare(jpeg))?.warning == nil, "1400 art has no warning")
+    // Output: baseline JPEG, sRGB pixels, no colour profile, no orientation.
+    let p3 = makeImage(width: 800, height: 800, type: .png, space: CGColorSpace(name: CGColorSpace.displayP3)!)
+    expectTrue(imageProperties(p3)[kCGImagePropertyProfileName] != nil, "fixture carries a Display P3 profile")
+    if let result = try? SpotifyArtwork.prepare(p3) {
+        let props = imageProperties(result.data)
+        expectTrue(result.data.starts(with: [0xFF, 0xD8]), "output is JPEG")
+        // ImageIO reports "sRGB" for any JPEG without a profile; the P3 profile must be gone.
+        expectTrue((props[kCGImagePropertyProfileName] as? String)?.contains("sRGB") == true, "converted to sRGB, P3 profile gone")
+        expectTrue((props[kCGImagePropertyColorModel] as? String) == "RGB", "8-bit RGB output")
+        expectTrue((props[kCGImagePropertyDepth] as? Int) == 8, "8 bits per channel")
+        let jfif = props[kCGImagePropertyJFIFDictionary] as? [CFString: Any]
+        expectTrue((jfif?[kCGImagePropertyJFIFIsProgressive] as? Bool) != true, "baseline, not progressive")
+        expectTrue(result.data.range(of: Data("ICC_PROFILE".utf8)) == nil, "no ICC segment")
+    } else {
+        expectTrue(false, "P3 image prepared")
+    }
+    // Orientation: EXIF "rotate 90° CW" (6) on a 800×400 image is applied to the pixels, then stripped.
+    let rotated = makeImage(width: 800, height: 400, type: .jpeg, orientation: 6)
+    if let result = try? SpotifyArtwork.prepare(rotated, options: .init(maxSide: nil, cropToSquare: false)) {
+        expect(size(result), "400x800", "orientation applied to the pixels")
+        let orientation = imageProperties(result.data)[kCGImagePropertyOrientation] as? Int
+        expectTrue(orientation == nil || orientation == 1, "orientation metadata stripped")
+        expectTrue(imageProperties(result.data)[kCGImagePropertyExifDictionary] == nil, "no EXIF")
+    } else {
+        expectTrue(false, "rotated image prepared")
+    }
+    expectTrue((try? SpotifyArtwork.prepare(Data("not an image".utf8))) == nil, "non-images are rejected")
+    _ = png
 }

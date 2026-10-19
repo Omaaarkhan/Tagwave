@@ -17,29 +17,21 @@ extension LibraryModel {
         setArtwork(from: image, for: ids)
     }
 
-    /// Embeds an image file as the front cover. Undoable, so it doesn't ask before replacing artwork.
+    /// Embeds an image file as the front cover, fitted to the Spotify profile. Undoable.
     func setArtwork(from image: URL, for ids: [UUID]) {
         guard !ids.isEmpty else { return }
+        let options = SpotifyArtwork.savedOptions()
         Task {
-            guard let prepared = await Self.prepareImage(image), let data = try? Data(contentsOf: prepared) else {
+            let result = await Self.runConcurrently([image], width: 1) { url -> SpotifyArtwork.Result? in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? SpotifyArtwork.prepare(data, options: options)
+            }.first ?? nil
+            guard let result else {
                 self.alert = AlertInfo(title: "Unsupported image", message: "\(image.lastPathComponent) couldn't be read as an image.")
                 return
             }
-            self.writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Set Artwork")
-        }
-    }
-
-    /// ffmpeg embeds JPEG and PNG as attached pictures; convert anything else to PNG first.
-    nonisolated static func prepareImage(_ url: URL) async -> URL? {
-        let ext = url.pathExtension.lowercased()
-        if ["jpg", "jpeg", "png"].contains(ext) { return url }
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("tagwave-artwork-\(UUID().uuidString).png")
-        do {
-            try writeImage(image, to: output, format: .png, quality: 100)
-            return output
-        } catch {
-            return nil
+            self.writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(result.data)) }), actionName: "Set Artwork")
+            if let warning = result.warning { self.setStatus("Artwork set. \(warning).") }
         }
     }
 
@@ -129,15 +121,32 @@ extension LibraryModel {
         }
     }
 
-    /// Embeds downloaded image data (from a release lookup). Undoable.
+    /// Embeds downloaded image data (from a release lookup), fitted to the Spotify profile. Undoable.
     func embedArtwork(_ data: Data, ids: [UUID]) {
-        writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Embed Release Artwork")
+        let prepared = (try? SpotifyArtwork.prepare(data, options: SpotifyArtwork.savedOptions()).data) ?? data
+        writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(prepared)) }), actionName: "Embed Release Artwork")
     }
 
-    func adjustArtwork(_ options: CoverAdjustment, ids: [UUID]) {
-        let targets = items(ids).filter(\.hasCover).map(\.id)
-        runFileOperation("Adjust artwork", ids: targets) { item in
-            try MediaTools.adjustCover(on: item.url, options: options)
+    /// Refits embedded artwork to the Spotify profile at the given size. Undoable.
+    func adjustArtwork(_ options: SpotifyArtwork.Options, ids: [UUID]) {
+        let targets = items(ids).filter(\.hasCover)
+        guard !targets.isEmpty else { return }
+        isBusy = true
+        setStatus("Resizing artwork…")
+        Task {
+            let results = await Self.runConcurrently(targets, width: 4) { item -> (UUID, Data?, String?) in
+                do {
+                    let data = try MediaTools.coverData(from: item.url)
+                    return (item.id, try SpotifyArtwork.prepare(data, options: options).data, nil)
+                } catch {
+                    return (item.id, nil, "\(item.url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            isBusy = false
+            report("Some artwork couldn't be resized", failures: results.compactMap(\.2))
+            var changes: [UUID: Data?] = [:]
+            for (id, data, _) in results { if let data { changes[id] = data } }
+            if !changes.isEmpty { writeCovers(changes, actionName: "Resize Artwork") }
         }
     }
 

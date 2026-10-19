@@ -225,6 +225,7 @@ struct ArtworkInspector: View {
             } else if let front = withArt.first {
                 cover(front)
                 caption(coverCaption(front, bytes: groups.first?.bytes))
+                SpotifySizeWarning(item: front)
                 if items.count > 1 {
                     caption("Same cover on all \(items.count) files")
                 }
@@ -387,6 +388,10 @@ struct CoverBrowser: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
 
+            if let group = shownGroup {
+                SpotifySizeWarning(item: group.representative)
+            }
+
             thumbnailStrip
 
             Button(action: applyShown) {
@@ -492,6 +497,21 @@ struct CoverBrowser: View {
             model.copyArtwork(from: group.representative.id, to: ids, actionName: "Use Cover for All")
         } else {
             model.removeArtwork(ids)
+        }
+    }
+}
+
+/// "Below Spotify's 640 px minimum", shown under artwork that's too small for Spotify.
+struct SpotifySizeWarning: View {
+    let item: AudioItem
+
+    var body: some View {
+        if let side = item.coverPixels, side < SpotifyArtwork.minimumSide {
+            Label("Below Spotify's \(SpotifyArtwork.minimumSide) px minimum", systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .help("Spotify accepts artwork from \(SpotifyArtwork.minimumSide) to 10000 px per side. Use Find Artwork to look for a larger version.")
         }
     }
 }

@@ -9,9 +9,7 @@ struct FindArtworkSheet: View {
     @Environment(LibraryModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
-    @AppStorage(Prefs.artworkResize) private var resize = true
-    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = 1400
-    @AppStorage(Prefs.artworkQuality) private var quality = 90
+    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = SpotifyArtwork.recommendedSide
     @State private var finder: ArtworkFinder
     @State private var exactOnly = false
     @State private var applying = false
@@ -58,7 +56,7 @@ struct FindArtworkSheet: View {
             Divider()
 
             HStack(spacing: 8) {
-                ArtworkResizeControls(resize: $resize, size: $resizeSize, quality: $quality)
+                ArtworkSizePicker(size: $resizeSize)
                 if let applyError {
                     Label(applyError, systemImage: "exclamationmark.triangle")
                         .font(.callout)
@@ -98,7 +96,7 @@ struct FindArtworkSheet: View {
         applyError = nil
         Task {
             do {
-                let data = try await finder.preparedArtwork(for: candidate, maxSide: resize ? resizeSize : nil, quality: quality)
+                let data = try await finder.preparedArtwork(for: candidate)
                 model.writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Set Artwork")
                 dismiss()
             } catch {
@@ -117,9 +115,7 @@ struct BatchArtworkSheet: View {
     @Environment(LibraryModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
-    @AppStorage(Prefs.artworkResize) private var resize = true
-    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = 1400
-    @AppStorage(Prefs.artworkQuality) private var quality = 90
+    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = SpotifyArtwork.recommendedSide
     @State private var jobs: [BatchArtworkJob] = []
     @State private var selectedJob: String?
     @State private var exactOnly = false
@@ -184,7 +180,7 @@ struct BatchArtworkSheet: View {
             Divider()
 
             HStack(spacing: 8) {
-                ArtworkResizeControls(resize: $resize, size: $resizeSize, quality: $quality)
+                ArtworkSizePicker(size: $resizeSize)
                 if !applyNote.isEmpty {
                     Text(applyNote).font(.callout).foregroundStyle(.orange).lineLimit(2)
                 }
@@ -238,7 +234,7 @@ struct BatchArtworkSheet: View {
             for job in chosen {
                 guard let candidate = job.finder.selected else { continue }
                 do {
-                    let data = try await job.finder.preparedArtwork(for: candidate, maxSide: resize ? resizeSize : nil, quality: quality)
+                    let data = try await job.finder.preparedArtwork(for: candidate)
                     for id in job.album.itemIDs { changes[id] = data }
                 } catch {
                     failed.append(job.album.title)
@@ -504,6 +500,10 @@ private struct ArtworkPreview: View {
                     }
                     Text("\(candidate.sizeText) · \(candidate.source.rawValue) · \(candidate.confidenceText) match")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let side = candidate.shortSide, side < SpotifyArtwork.minimumSide {
+                        Label("Below Spotify's \(SpotifyArtwork.minimumSide) px minimum", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     if let error = finder.selectedError {
                         Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                     }
@@ -531,19 +531,15 @@ private struct ArtworkFilterControls: View {
     }
 }
 
-private struct ArtworkResizeControls: View {
-    @Binding var resize: Bool
+/// Embed size, shared with Settings ▸ Artwork. Everything written follows the Spotify profile.
+private struct ArtworkSizePicker: View {
     @Binding var size: Int
-    @Binding var quality: Int
 
     var body: some View {
-        Toggle("Resize to", isOn: $resize)
-            .toggleStyle(.checkbox)
-        TextField("", value: $size, format: .number.grouping(.never))
-            .frame(width: 54)
-            .disabled(!resize)
-        Text("px · JPEG quality").foregroundStyle(.secondary)
-        TextField("", value: $quality, format: .number)
-            .frame(width: 36)
+        Picker("Embed at", selection: $size) {
+            ForEach(SpotifyArtwork.Preset.allCases) { Text($0.shortTitle).tag($0.rawValue) }
+        }
+        .fixedSize()
+        .help("Artwork is made square and sRGB and saved as a baseline JPEG, following Spotify's cover art requirements. It's never enlarged.")
     }
 }

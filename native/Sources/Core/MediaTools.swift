@@ -8,22 +8,6 @@ enum CoverImageFormat: String, CaseIterable, Sendable, Identifiable {
     var id: String { rawValue }
 }
 
-enum CoverResizeStrategy: String, CaseIterable, Sendable, Identifiable {
-    case maxSize = "Shrink to fit"
-    case minSize = "Enlarge to fill"
-    case scaleToSquare = "Scale to square"
-    case cropToSquare = "Crop to square"
-    var id: String { rawValue }
-}
-
-struct CoverAdjustment: Sendable {
-    var format: CoverImageFormat = .jpeg
-    var quality: Int = 90
-    var resize: Bool = true
-    var size: Int = 1000
-    var strategy: CoverResizeStrategy = .maxSize
-}
-
 enum AudioConversionFormat: String, CaseIterable, Sendable, Identifiable {
     case mp3 = "MP3"
     case wav = "WAV"
@@ -319,22 +303,6 @@ enum MediaTools {
             throw error
         }
     }
-
-    static func adjustCover(on url: URL, options: CoverAdjustment) throws {
-        try ensureCoverSafe(url)
-        let adjustedExtension = options.format == .png ? "png" : "jpg"
-        let adjusted = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tagwave-cover-adjusted-\(UUID().uuidString).\(adjustedExtension)")
-        defer { try? FileManager.default.removeItem(at: adjusted) }
-        let data = try coverData(from: url)
-        guard let image = NSImage(data: data) else {
-            throw ToolError.badData("Could not read the embedded artwork.")
-        }
-        let result = adjustedImage(image, options: options)
-        let format: CoverImageFormat = options.format == .original ? (data.starts(with: [0x89, 0x50]) ? .png : .jpeg) : options.format
-        try writeImage(result, to: adjusted, format: format, quality: options.quality)
-        try replaceCover(on: url, image: adjusted)
-    }
 }
 
 func scanAudioFiles(urls: [URL], recursive: Bool) -> [URL] {
@@ -367,55 +335,6 @@ func readPlaylist(_ url: URL) -> [URL] {
         let resolved = line.hasPrefix("/") ? URL(fileURLWithPath: line) : url.deletingLastPathComponent().appendingPathComponent(line)
         return supportedExtensions.contains(resolved.pathExtension.lowercased()) ? resolved.standardizedFileURL : nil
     }
-}
-
-func adjustedImage(_ image: NSImage, options: CoverAdjustment) -> NSImage {
-    guard options.resize, options.size > 0 else { return image }
-    let rep = image.representations.first
-    let sourceSize = rep.map { NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? image.size
-    guard sourceSize.width > 0, sourceSize.height > 0 else { return image }
-    let requested = CGFloat(max(1, options.size))
-    let sourceRect: NSRect
-    let targetSize: NSSize
-
-    switch options.strategy {
-    case .maxSize:
-        let largest = max(sourceSize.width, sourceSize.height)
-        guard largest > requested else { return image }
-        let scale = requested / largest
-        targetSize = NSSize(width: max(1, round(sourceSize.width * scale)), height: max(1, round(sourceSize.height * scale)))
-        sourceRect = NSRect(origin: .zero, size: sourceSize)
-    case .minSize:
-        let smallest = min(sourceSize.width, sourceSize.height)
-        guard smallest < requested else { return image }
-        let scale = requested / smallest
-        targetSize = NSSize(width: max(1, round(sourceSize.width * scale)), height: max(1, round(sourceSize.height * scale)))
-        sourceRect = NSRect(origin: .zero, size: sourceSize)
-    case .scaleToSquare:
-        targetSize = NSSize(width: requested, height: requested)
-        sourceRect = NSRect(origin: .zero, size: sourceSize)
-    case .cropToSquare:
-        targetSize = NSSize(width: requested, height: requested)
-        let edge = min(sourceSize.width, sourceSize.height)
-        sourceRect = NSRect(x: (sourceSize.width - edge) / 2, y: (sourceSize.height - edge) / 2, width: edge, height: edge)
-    }
-
-    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(targetSize.width), pixelsHigh: Int(targetSize.height),
-                                        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-    NSGraphicsContext.current?.imageInterpolation = .high
-    // Draw in pixel space: scale the source rect from pixels to the image's point size.
-    let pointScaleX = image.size.width / sourceSize.width
-    let pointScaleY = image.size.height / sourceSize.height
-    let fromRect = NSRect(x: sourceRect.minX * pointScaleX, y: sourceRect.minY * pointScaleY,
-                          width: sourceRect.width * pointScaleX, height: sourceRect.height * pointScaleY)
-    image.draw(in: NSRect(origin: .zero, size: targetSize), from: fromRect, operation: .copy, fraction: 1.0)
-    NSGraphicsContext.restoreGraphicsState()
-    let output = NSImage(size: targetSize)
-    output.addRepresentation(bitmap)
-    return output
 }
 
 func writeImage(_ image: NSImage, to url: URL, format: CoverImageFormat, quality: Int) throws {

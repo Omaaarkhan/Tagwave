@@ -167,8 +167,7 @@ private struct KeychainSecretSection: View {
 
 private struct ArtworkSettings: View {
     @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
-    @AppStorage(Prefs.artworkResize) private var resize = true
-    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = 1400
+    @AppStorage(Prefs.artworkResizeSize) private var resizeSize = SpotifyArtwork.recommendedSide
     @AppStorage(Prefs.artworkQuality) private var quality = 90
 
     var body: some View {
@@ -182,14 +181,14 @@ private struct ArtworkSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Resize artwork before embedding", isOn: $resize)
-                Picker("Longest side", selection: $resizeSize) {
-                    ForEach([1000, 1200, 1400, 2000, 3000], id: \.self) { Text("\($0) px").tag($0) }
+                Picker("Embed size", selection: $resizeSize) {
+                    ForEach(SpotifyArtwork.Preset.allCases) { Text($0.title).tag($0.rawValue) }
                 }
-                .disabled(!resize)
                 Stepper("JPEG quality: \(quality)", value: $quality, in: 50...100, step: 5)
+            } header: {
+                Text("Embedded artwork")
             } footer: {
-                Text("Spotify shows local-file artwork well at 1400 px. 3000 px artwork adds a few megabytes to every track.")
+                Text("All artwork Tagwave writes follows Spotify's cover art requirements: square (center-cropped if needed), sRGB, baseline JPEG with no colour profile or orientation metadata, and never enlarged. Spotify accepts 640–10000 px per side. 1400 px looks sharp everywhere without adding megabytes to every track.")
                     .foregroundStyle(.secondary)
             }
         }

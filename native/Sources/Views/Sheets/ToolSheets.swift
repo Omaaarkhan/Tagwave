@@ -373,47 +373,93 @@ struct TagToTagSheet: View {
 
 // MARK: Artwork sheets
 
+/// Refits embedded artwork to the Spotify profile. Presets: Spotify 1400 (default), Max 3000, Minimum 640, or Custom.
 struct AdjustArtworkSheet: View {
     let ids: [UUID]
     @Environment(LibraryModel.self) private var model
-    @State private var options = CoverAdjustment()
+    @State private var choice = AdjustArtworkSheet.savedChoice()
+
+    struct Choice: Equatable {
+        /// A preset's long side, or nil for Custom.
+        var preset: SpotifyArtwork.Preset?
+        var customSide = SpotifyArtwork.recommendedSide
+        var quality = SpotifyArtwork.defaultQuality
+
+        var options: SpotifyArtwork.Options {
+            SpotifyArtwork.Options(maxSide: preset.map(\.side) ?? customSide, quality: quality)
+        }
+    }
+
+    private static let presets: [SpotifyArtwork.Preset] = [.spotify, .max, .minimum]
 
     var body: some View {
         let count = model.items(ids).filter(\.hasCover).count
+        let tooSmall = model.items(ids).contains { ($0.coverPixels ?? Int.max) < SpotifyArtwork.minimumSide }
         SheetScaffold(
             title: "Resize or Convert Artwork",
             subtitle: "\(count) \(count == 1 ? "file has" : "files have") artwork",
-            note: "This rewrites the files now and can't be undone.",
-            noteIsWarning: true,
+            note: tooSmall ? "Some artwork is below Spotify's \(SpotifyArtwork.minimumSide) px minimum and won't be enlarged." : "You can undo this with ⌘Z.",
+            noteIsWarning: tooSmall,
             primaryTitle: "Adjust \(count) \(count == 1 ? "File" : "Files")",
             primaryDisabled: count == 0,
-            width: 460
+            width: 480
         ) {
-            model.adjustArtwork(options, ids: ids)
+            Self.save(choice)
+            model.adjustArtwork(choice.options, ids: ids)
         } content: {
             Form {
-                Picker("Format", selection: $options.format) {
-                    ForEach(CoverImageFormat.allCases) { Text($0.rawValue).tag($0) }
+                Picker("Size", selection: $choice.preset) {
+                    ForEach(Self.presets) { preset in
+                        Text(preset == .spotify ? "Spotify · 1400 px (recommended)" : preset.title).tag(Optional(preset))
+                    }
+                    Text("Custom").tag(SpotifyArtwork.Preset?.none)
                 }
-                if options.format != .png {
-                    LabeledContent("JPEG quality") {
-                        HStack {
-                            Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 40...100, step: 5)
-                            Text("\(options.quality)").monospacedDigit().frame(width: 30)
-                        }
+                .pickerStyle(.radioGroup)
+                if choice.preset == nil {
+                    Stepper(value: $choice.customSide, in: SpotifyArtwork.minimumSide...10_000, step: 100) {
+                        LabeledContent("Longest side", value: "\(choice.customSide) px")
                     }
                 }
-                Toggle("Resize", isOn: $options.resize)
-                if options.resize {
-                    Picker("Method", selection: $options.strategy) {
-                        ForEach(CoverResizeStrategy.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    Stepper(value: $options.size, in: 100...4000, step: 100) {
-                        LabeledContent("Size", value: "\(options.size) px")
+                LabeledContent("JPEG quality") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(choice.quality) }, set: { choice.quality = Int($0) }), in: 50...100, step: 5)
+                        Text("\(choice.quality)").monospacedDigit().frame(width: 30)
                     }
                 }
+                Text("Artwork is center-cropped to square if needed, converted to sRGB and saved as a baseline JPEG without a colour profile or orientation metadata, as Spotify requires. Smaller artwork is never enlarged.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    // MARK: Remembered choice
+
+    private static let key = "adjustArtworkChoice"
+
+    /// The last choice, or Settings ▸ Artwork's size and quality the first time.
+    static func savedChoice() -> Choice {
+        let defaults = UserDefaults.standard
+        let settings = SpotifyArtwork.savedOptions(defaults)
+        var choice = Choice(quality: settings.quality)
+        if let side = settings.maxSide {
+            choice.preset = presets.first { $0.rawValue == side }
+            if choice.preset == nil { choice.customSide = side }
+        } else {
+            choice.preset = .spotify
+        }
+        guard let saved = defaults.dictionary(forKey: key) else { return choice }
+        if let quality = saved["quality"] as? Int { choice.quality = quality }
+        if let custom = saved["custom"] as? Int { choice.customSide = custom }
+        if let preset = saved["preset"] as? Int { choice.preset = SpotifyArtwork.Preset(rawValue: preset) } else { choice.preset = nil }
+        return choice
+    }
+
+    static func save(_ choice: Choice) {
+        var values: [String: Any] = ["quality": choice.quality, "custom": choice.customSide]
+        if let preset = choice.preset { values["preset"] = preset.rawValue }
+        UserDefaults.standard.set(values, forKey: key)
     }
 }
 

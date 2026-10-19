@@ -154,8 +154,8 @@ final class ArtworkFinder {
         }
     }
 
-    /// The bytes to embed for a candidate: downloaded at full size, then resized and encoded as JPEG.
-    func preparedArtwork(for candidate: ArtworkCandidate, maxSide: Int?, quality: Int) async throws -> Data {
+    /// The bytes to embed for a candidate: downloaded at full size, then fitted to the Spotify profile.
+    func preparedArtwork(for candidate: ArtworkCandidate, options: SpotifyArtwork.Options = SpotifyArtwork.savedOptions()) async throws -> Data {
         let data: Data
         if let cached = fullImages[candidate.id] {
             data = cached
@@ -164,7 +164,7 @@ final class ArtworkFinder {
             fullImages[candidate.id] = data
         }
         return try await Task.detached(priority: .userInitiated) {
-            try prepareArtworkJPEG(data, maxSide: maxSide, quality: Double(quality) / 100)
+            try SpotifyArtwork.prepare(data, options: options).data
         }.value
     }
 }
