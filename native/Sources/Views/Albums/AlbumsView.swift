@@ -73,6 +73,10 @@ struct AlbumShelf: View {
                             model.selectedAlbumID = album.id
                             model.selection = []
                         }
+                        .accessibilityAction {
+                            model.selectedAlbumID = album.id
+                            model.selection = []
+                        }
                         .contextMenu {
                             Button("Select Tracks") {
                                 model.selectedAlbumID = album.id
@@ -120,7 +124,8 @@ struct AlbumCard: View {
                 }
             Text(album.title)
                 .font(.callout.weight(.semibold))
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Text(album.artist.isEmpty ? "\(album.items.count) tracks" : album.artist)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -128,6 +133,9 @@ struct AlbumCard: View {
         }
         .frame(width: 104)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(album.title)\(album.artist.isEmpty ? "" : " by \(album.artist)"), \(album.items.count) tracks, \(issues == 0 ? "no problems" : "\(issues) problems")")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .help("\(album.title) — \(album.items.count) tracks, \(issues == 0 ? "no problems" : "\(issues) \(issues == 1 ? "problem" : "problems")")")
     }
 }

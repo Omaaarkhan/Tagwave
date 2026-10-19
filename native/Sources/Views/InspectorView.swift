@@ -287,19 +287,48 @@ struct ArtworkInspector: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            HStack {
-                Button("Find…") { model.findArtwork(for: ids) }
-                Button("Choose…") { model.chooseArtwork(for: ids) }
-                Button("Paste") { model.pasteArtwork(ids) }
-                Menu("More") {
-                    ArtworkMenuItems(model: model, ids: ids)
-                    Divider()
-                    Toggle("Keep Aspect Ratio", isOn: $keepAspect)
+            // Full labels, never "Cho…": the main action gets its own row, and the rest stack when the
+            // inspector is too narrow to fit them side by side.
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    model.findArtwork(for: ids)
+                } label: {
+                    Label("Find Artwork Online…", systemImage: "magnifyingglass")
+                        .frame(maxWidth: .infinity)
                 }
-                .fixedSize()
+                .help("Search Apple Music, Deezer, the Cover Art Archive and more for high-resolution artwork (⇧⌘A)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { secondaryButtons }
+                    VStack(alignment: .leading, spacing: 6) { secondaryButtons }
+                }
             }
             .controlSize(.regular)
         }
+    }
+
+    @ViewBuilder
+    private var secondaryButtons: some View {
+        Button {
+            model.chooseArtwork(for: ids)
+        } label: {
+            Text("Choose…").fixedSize().frame(maxWidth: .infinity)
+        }
+        .help("Choose an image file")
+        Button {
+            model.pasteArtwork(ids)
+        } label: {
+            Text("Paste").fixedSize().frame(maxWidth: .infinity)
+        }
+        .help("Use the image on the clipboard")
+        Menu {
+            ArtworkMenuItems(model: model, ids: ids)
+            Divider()
+            Toggle("Keep Aspect Ratio", isOn: $keepAspect)
+        } label: {
+            Text("More")
+        }
+        .fixedSize()
+        .help("Copy, save, resize or remove artwork")
     }
 
     private func artworkCaption(items: [AudioItem], shown: AudioItem?) -> String {

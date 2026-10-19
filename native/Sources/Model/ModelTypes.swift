@@ -32,7 +32,7 @@ enum SmartFilter: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .unsaved: return "circle.fill"
+        case .unsaved: return "pencil.circle"
         case .missingArtwork: return "photo.badge.exclamationmark"
         case .noTrackNumber: return "number"
         case .unreadable: return "exclamationmark.triangle"

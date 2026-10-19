@@ -41,9 +41,9 @@ struct FindArtworkSheet: View {
                 ArtworkGrid(finder: finder, candidates: shown, emptyHint: emptyHint(total: finder.candidates.count))
                 Divider()
                 ArtworkPreview(finder: finder)
-                    .frame(width: 300)
+                    .frame(width: 320)
             }
-            .frame(height: 400)
+            .frame(height: 440)
             Divider()
 
             HStack(spacing: 12) {
@@ -76,7 +76,7 @@ struct FindArtworkSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 900)
+        .frame(width: 980)
         .task { await finder.search() }
     }
 
@@ -148,7 +148,7 @@ struct BatchArtworkSheet: View {
                     }
                 }
                 .listStyle(.sidebar)
-                .frame(width: 280)
+                .frame(width: 320)
                 Divider()
                 if let job = jobs.first(where: { $0.id == selectedJob }) {
                     VStack(spacing: 0) {
@@ -199,7 +199,7 @@ struct BatchArtworkSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 980)
+        .frame(width: 1040)
         .task {
             guard jobs.isEmpty else { return }
             jobs = model.albumsNeedingArtwork.map { BatchArtworkJob(album: $0) }
@@ -279,7 +279,7 @@ private struct BatchJobRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Toggle("", isOn: $job.include)
+            Toggle("Include \(job.album.title)", isOn: $job.include)
                 .labelsHidden()
                 .disabled(job.finder.selected == nil)
             Group {
@@ -292,13 +292,14 @@ private struct BatchJobRow: View {
             .frame(width: 36, height: 36)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             VStack(alignment: .leading, spacing: 1) {
-                Text(job.album.title).lineLimit(1)
+                Text(job.album.title).lineLimit(2)
                 Text(statusText)
                     .font(.caption)
                     .foregroundStyle(job.finder.selected == nil && job.status == .done ? .orange : .secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
         }
+        .help("\(job.album.title) — \(job.album.artist)")
     }
 
     private var statusText: String {
@@ -372,7 +373,7 @@ private struct ArtworkGrid: View {
     let finder: ArtworkFinder
     let candidates: [ArtworkCandidate]
     let emptyHint: String
-    private let columns = [GridItem(.adaptive(minimum: 128, maximum: 160), spacing: 12, alignment: .top)]
+    private let columns = [GridItem(.adaptive(minimum: 148, maximum: 180), spacing: 14, alignment: .top)]
 
     var body: some View {
         if candidates.isEmpty {
@@ -389,6 +390,10 @@ private struct ArtworkGrid: View {
                         ArtworkTile(candidate: candidate, image: finder.thumbnails[candidate.id],
                                     isSelected: finder.selectedID == candidate.id)
                             .onTapGesture { finder.selectedID = candidate.id }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(candidate.album) by \(candidate.artist), \(candidate.sizeText), \(candidate.source.rawValue), \(candidate.confidenceText) match")
+                            .accessibilityAddTraits(finder.selectedID == candidate.id ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { finder.selectedID = candidate.id }
                     }
                 }
                 .padding(14)
@@ -430,9 +435,16 @@ private struct ArtworkTile: View {
                     .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 3)
                     .padding(-3)
             }
-            Text(candidate.album).font(.caption.weight(.semibold)).lineLimit(1)
-            Text("\(candidate.artist) · \(candidate.source.rawValue)")
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(candidate.album)
+                .font(.caption.weight(.semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(candidate.artist)
+                .font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            Text(candidate.source.rawValue)
+                .font(.caption2).foregroundStyle(.tertiary)
+                .lineLimit(1)
         }
         .contentShape(Rectangle())
         .help("\(candidate.artist) – \(candidate.album)\(candidate.note.isEmpty ? "" : " (\(candidate.note))")\n\(candidate.sizeText) from \(candidate.source.rawValue), \(candidate.confidenceText.lowercased()) match")
@@ -479,10 +491,11 @@ private struct ArtworkPreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             if let candidate = finder.selected {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(candidate.album).font(.headline).lineLimit(2)
-                    Text(candidate.artist).foregroundStyle(.secondary).lineLimit(1)
+                    Text(candidate.album).font(.headline).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(candidate.artist).foregroundStyle(.secondary).lineLimit(2)
                     if !candidate.note.isEmpty {
-                        Text(candidate.note).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(candidate.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Text("\(candidate.sizeText) · \(candidate.source.rawValue) · \(candidate.confidenceText) match")
                         .font(.caption).foregroundStyle(.secondary)
