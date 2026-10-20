@@ -1,6 +1,11 @@
 # Tagwave
 
-Tagwave is a native macOS editor for audio metadata. Open a folder of music, fix tags in a sortable table or the inspector, check albums for problems, pull release data from MusicBrainz or Discogs, and save. It's written in SwiftUI and uses ffmpeg to read and write tags.
+Tagwave is a free, open-source macOS editor for audio metadata. Open a folder of music, fix tags in a sortable table or the inspector, check albums for problems, find high-resolution cover art, pull release data from MusicBrainz or Discogs, and save. It's a native SwiftUI app and uses [ffmpeg](https://ffmpeg.org) to read and write tags.
+
+## Screenshots
+
+_Screenshots coming soon._
+<!-- Add images to docs/images/ and reference them here, e.g. ![Files view](docs/images/files.png) -->
 
 ## Requirements
 
@@ -13,9 +18,16 @@ Tagwave is a native macOS editor for audio metadata. Open a folder of music, fix
 
   Tagwave looks for it on `$PATH`, `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. You can set explicit paths in Settings.
 
-- To build: the Xcode Command Line Tools (`xcode-select --install`). Full Xcode isn't needed.
+- To build: Xcode, or just the Xcode Command Line Tools (`xcode-select --install`).
 
 ## Build and install
+
+There are no prebuilt releases yet, so build Tagwave from source:
+
+```sh
+git clone https://github.com/Omaaarkhan/Tagwave.git
+cd Tagwave
+```
 
 ```sh
 ./scripts/build_app.sh            # optimized build, writes ./Tagwave.app
@@ -36,7 +48,7 @@ To regenerate the icon from `assets/icon/*.svg`, run `./scripts/make_icon.sh`.
 ## Features
 
 - **Files view.** A sortable table with columns you can show, hide and reorder. Double-click a cell to edit it in place.
-- **Inspector.** Tags, Artwork and File tabs. When you select several files, fields that differ show as *Mixed*, and anything you type applies to all of them.
+- **Inspector.** One scrolling panel with collapsible Artwork, Tags and File sections. When you select several files, fields that differ show "Multiple values", anything you type applies to all of them, and you can flip through differing covers and apply one to every file.
 - **Sidebar.** Open folders, plus smart filters for Unsaved Changes, Missing Artwork, No Track Number and Couldn't Read.
 - **Albums view.** Tracks grouped into albums, with health checks (album, album artist, year or genre that differ between tracks; missing album artist or artwork; gaps in track numbers; missing totals) and one-click fixes.
 - **Online lookup.** Match a release on MusicBrainz or Discogs, preview the changes field by field, and apply them.
@@ -76,11 +88,16 @@ Supported containers are whatever your ffmpeg build handles, including MP3, M4A/
 | Edit the selected row's title | Return |
 | Remove from list (files stay on disk) | Delete |
 
-## Settings and data
+## Optional API keys
 
-- Preferences live in the app's standard user defaults.
-- The Discogs personal access token and the Last.fm API key are stored in your login Keychain, never in settings files or the repository. Add them in Settings ▸ Online.
-- MusicBrainz, Apple Music, Deezer and the Cover Art Archive need no account. Requests send an identifying user agent, and artwork searches are paced to stay within each service's rate limits.
+Apple Music, Deezer, MusicBrainz and the Cover Art Archive work without an account. Two sources need your own free credentials:
+
+- **Last.fm** API key, from [last.fm/api/account/create](https://www.last.fm/api/account/create). It adds Last.fm to Find Artwork, which helps with unreleased and obscure music.
+- **Discogs** personal access token, from [discogs.com/settings/developers](https://www.discogs.com/settings/developers). It's used for release lookups and artwork search.
+
+Add them in **Settings ▸ Online**. They're stored in your login Keychain, never in preferences files or the repository, and nothing in this repo contains a key. Requests identify themselves as `Tagwave/<version> (+https://github.com/Omaaarkhan/Tagwave)`, and searches are paced to stay within each service's rate limits.
+
+Other preferences live in the app's standard user defaults (`io.github.omaaarkhan.Tagwave`).
 
 ## Tests
 
@@ -92,14 +109,24 @@ env PYTHONPYCACHEPREFIX=.pycache python3 scripts/smoke_test.py
 
 `tagforge/` holds the original Python implementation. The app doesn't use it, but its helpers and tests are kept as a reference for tag behavior.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, see [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 Tagwave is released under the [MIT License](LICENSE).
 
 ### Third-party software and data
 
+The full list is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). In short:
+
 - **ffmpeg** isn't bundled. You install it separately, and it's licensed under the LGPL 2.1 or later, or the GPL 2 or later depending on how it was built. See [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 - **MusicBrainz** core data is in the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Please follow the [MusicBrainz API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
 - **Discogs** data is used under the [Discogs API Terms of Use](https://support.discogs.com/hc/articles/360009334593-API-Terms-of-Use). You need your own personal access token.
 - **Artwork search** uses the [iTunes Search API](https://performance-partners.apple.com/search-api), the [Deezer API](https://developers.deezer.com/api), the [Cover Art Archive](https://coverartarchive.org) and the [Last.fm API](https://www.last.fm/api) (with your own key). Cover images belong to their rights holders. Tagwave only downloads them at your request for your own files.
 - Tagwave isn't affiliated with Mp3tag, MusicBrainz, Discogs or the FFmpeg project.
+
+## Credits
+
+Made by [Omaaarkhan](https://github.com/Omaaarkhan). Thanks to the [FFmpeg](https://ffmpeg.org) project, and to the [MusicBrainz](https://musicbrainz.org) and [Cover Art Archive](https://coverartarchive.org) communities for their open music data.

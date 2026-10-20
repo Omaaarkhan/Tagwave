@@ -29,9 +29,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key>
   <string>io.github.omaaarkhan.Tagwave</string>
   <key>CFBundleVersion</key>
-  <string>2.0.0</string>
+  <string>1.0.0</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.0.0</string>
+  <string>1.0.0</string>
   <key>CFBundleExecutable</key>
   <string>$APP_NAME</string>
   <key>CFBundleIconFile</key>

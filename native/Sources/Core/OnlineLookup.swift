@@ -42,7 +42,7 @@ struct ReleaseDetail: Sendable {
 }
 
 enum OnlineLookup {
-    static let userAgent = "\(appName)/2.0 (open-source macOS tag editor)"
+    static let userAgent = "\(appName)/\(appVersion) (+https://github.com/Omaaarkhan/Tagwave)"
 
     static func fetchJSON(_ url: URL, token: String? = nil) async throws -> Any {
         var request = URLRequest(url: url)

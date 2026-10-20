@@ -6,7 +6,7 @@ This table maps common Mp3tag workflows to what Tagwave does today. It's based o
 
 | Workflow | Status in Tagwave |
 | --- | --- |
-| Batch tag editing | **Done.** In the inspector, multi-selection shows *Mixed* values, and an edit applies to every selected file. Custom fields can be added. |
+| Batch tag editing | **Done.** In the inspector, multi-selection shows "Multiple values", and an edit applies to every selected file. Custom fields can be added. |
 | Edit in the file list | **Done.** Double-click a cell to edit it in place, or press Return to edit the title. |
 | Many audio formats | **Done**, through ffmpeg: MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, DSF, WavPack, Musepack, Matroska/WebM and WMA, as far as the local ffmpeg build supports them. |
 | Cover art | **Done for one front cover per file.** Add, paste, drop, copy, save, resize/convert, set the description and remove. Files with several embedded images aren't reordered. |

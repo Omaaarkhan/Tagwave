@@ -46,7 +46,7 @@ from .core import (
 CONFIG_DIR = Path.home() / "Library" / "Application Support" / APP_NAME
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 ACTIONS_FILE = CONFIG_DIR / "actions.json"
-USER_AGENT = "TagForge/1.0 (local macOS tag editor; https://localhost)"
+USER_AGENT = "Tagwave-legacy/1.0 (+https://github.com/Omaaarkhan/Tagwave)"
 
 
 DEFAULT_ACTION_GROUPS = [

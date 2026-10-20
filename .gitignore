@@ -1,8 +1,26 @@
+# Build output
 .build/
-.pycache/
-Tagwave.app/
-.DS_Store
+*.app/
+DerivedData/
+build/
+
+# Xcode and Swift Package Manager
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+
+# Python
 __pycache__/
+.pycache/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Local secrets and config (API keys live in the Keychain, never here)
 .env
 .env.*
 *.local
+
+# Internal session notes
+docs/handoffs/

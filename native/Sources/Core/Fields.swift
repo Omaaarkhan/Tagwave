@@ -1,6 +1,8 @@
 import Foundation
 
 let appName = "Tagwave"
+/// Keep in step with CFBundleShortVersionString in scripts/build_app.sh.
+let appVersion = "1.0.0"
 
 let supportedExtensions: Set<String> = [
     "mp3", "mp4", "m4a", "m4b", "m4v", "mka", "mkv", "flac", "ogg", "oga", "opus",
