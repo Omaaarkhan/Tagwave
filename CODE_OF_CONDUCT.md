@@ -28,7 +28,7 @@ Examples of unacceptable behavior:
 
 This code applies in all project spaces, such as issues, pull requests and discussions, and when someone officially represents the project in public.
 
-Report unacceptable behavior to the maintainers by opening a confidential report through **[CONTACT TO BE ADDED]**. Until a private contact is set up, you can open an issue asking a maintainer to get in touch, without including details. All reports will be reviewed and investigated promptly and fairly, and the privacy of the person reporting will be respected.
+Report unacceptable behavior to the maintainer, [@Omaaarkhan](https://github.com/Omaaarkhan), by opening an issue that asks to be contacted privately. Don't include any details in the issue; the maintainer will reply and arrange a private conversation. You can also report abusive comments or content directly to GitHub with the **Report content** option in the comment's menu. All reports will be reviewed and investigated promptly and fairly, and the privacy of the person reporting will be respected.
 
 Maintainers will follow the Contributor Covenant's [enforcement guidelines](https://www.contributor-covenant.org/version/2/1/code_of_conduct/#enforcement-guidelines): correction, warning, temporary ban or permanent ban, depending on the impact.
 

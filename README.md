@@ -20,9 +20,19 @@ _Screenshots coming soon._
 
 - To build: Xcode, or just the Xcode Command Line Tools (`xcode-select --install`).
 
-## Build and install
+## Download
 
-There are no prebuilt releases yet, so build Tagwave from source:
+Get the latest `Tagwave-<version>-macOS-arm64.zip` from [Releases](https://github.com/Omaaarkhan/Tagwave/releases), unzip it and move `Tagwave.app` to `/Applications`. You still need ffmpeg (see above).
+
+The app is ad-hoc signed, not notarized, so macOS blocks it the first time. Open it once, then go to **System Settings ▸ Privacy & Security** and click **Open Anyway**. Or clear the quarantine flag yourself:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Tagwave.app
+```
+
+Each release lists a SHA-256 checksum you can compare with `shasum -a 256 Tagwave-*.zip`.
+
+## Build from source
 
 ```sh
 git clone https://github.com/Omaaarkhan/Tagwave.git
@@ -41,7 +51,7 @@ To build and copy it to `/Applications`:
 ./scripts/install_app.sh
 ```
 
-The app is ad-hoc signed, so it runs on the Mac that built it. With only the Command Line Tools installed, the build script uses the newest macOS SDK whose SwiftUI doesn't need Xcode's macro plugins.
+A local build is ad-hoc signed, so it runs on the Mac that built it. With only the Command Line Tools installed, the build script uses the newest macOS SDK whose SwiftUI doesn't need Xcode's macro plugins.
 
 To regenerate the icon from `assets/icon/*.svg`, run `./scripts/make_icon.sh`.
 

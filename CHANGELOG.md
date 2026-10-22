@@ -2,7 +2,7 @@
 
 All notable changes to Tagwave are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-10-22
 
 The first public release: a native SwiftUI rewrite of the earlier TagForge prototype.
 
@@ -21,4 +21,4 @@ The first public release: a native SwiftUI rewrite of the earlier TagForge proto
 - Double-clicking empty title bar space follows the system "Double-click a window's title bar" setting.
 - Settings for patterns, ffmpeg paths, artwork size, and Last.fm and Discogs keys (stored in the Keychain).
 
-[1.0.0]: https://github.com/Omaaarkhan/Tagwave
+[1.0.0]: https://github.com/Omaaarkhan/Tagwave/releases/tag/v1.0.0
