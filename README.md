@@ -4,8 +4,17 @@ Tagwave is a free, open-source macOS editor for audio metadata. Open a folder of
 
 ## Screenshots
 
-_Screenshots coming soon._
-<!-- Add images to docs/images/ and reference them here, e.g. ![Files view](docs/images/files.png) -->
+![Tagwave Files view with the sidebar, sortable track table, and inspector showing embedded artwork and tags](docs/images/files-light.png)
+
+<details>
+<summary>Albums view and dark mode</summary>
+
+![Albums view grouping tracks by album with health checks and one-click fixes](docs/images/albums-light.png)
+![Tagwave Files view and inspector in dark mode](docs/images/files-dark.png)
+
+</details>
+
+Screenshots use made-up artists and songs.
 
 ## Requirements
 
