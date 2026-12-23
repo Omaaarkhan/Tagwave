@@ -368,8 +368,12 @@ struct AlbumTrackList: View {
             FileContextMenu(model: model, ids: Array(ids))
         } primaryAction: { ids in
             // A double-click on the Time column has nothing to edit.
-            let field = NSApp.currentEvent?.type == .keyDown ? "title" : model.hoveredField
-            if ids.count == 1, let id = ids.first, let field { model.editingCell = CellRef(id: id, field: field) }
+            guard ids.count == 1, let id = ids.first else { return }
+            if NSApp.currentEvent?.type == .keyDown {
+                model.editingCell = CellRef(id: id, field: "title")
+            } else if let cell = model.hoveredCell, cell.id == id {
+                model.editingCell = cell
+            }
         }
         .onKeyPress(.space) {
             guard model.editingCell == nil else { return .ignored }

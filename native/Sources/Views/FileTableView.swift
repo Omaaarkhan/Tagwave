@@ -121,6 +121,10 @@ struct FileTableView: View {
         .defaultVisibility(.hidden)
     }
 
+    private func hoveredField(in id: UUID) -> String? {
+        model.hoveredCell?.id == id ? model.hoveredCell?.field : nil
+    }
+
     /// Double-click edits the cell under the pointer; Return edits the title of the selected row.
     private func beginEditing(_ ids: Set<UUID>) {
         guard ids.count == 1, let id = ids.first else {
@@ -130,7 +134,7 @@ struct FileTableView: View {
         }
         let fromKeyboard = NSApp.currentEvent?.type == .keyDown
         // A double-click on a read-only column has nothing to edit.
-        guard let field = fromKeyboard ? "title" : model.hoveredField else { return }
+        guard let field = fromKeyboard ? "title" : hoveredField(in: id) else { return }
         model.editingCell = CellRef(id: id, field: field)
     }
 }
@@ -237,10 +241,12 @@ struct EditableCell: View {
         .frame(maxWidth: .infinity, alignment: numeric && !isEditing ? .trailing : .leading)
         .contentShape(Rectangle())
         .onHover { inside in
+            // The next cell can report the pointer entering before this one reports it leaving.
+            let cell = CellRef(id: item.id, field: field)
             if inside {
-                model.hoveredField = field
-            } else if model.hoveredField == field {
-                model.hoveredField = nil
+                model.hoveredCell = cell
+            } else if model.hoveredCell == cell {
+                model.hoveredCell = nil
             }
         }
     }

@@ -17,6 +17,7 @@ All notable changes to Tagwave are listed here. The format follows [Keep a Chang
 - Release lookup matches tracks by title before number, so an extra intro track no longer shifts every title. Slow answers can't replace newer results.
 - Format strings handle commas, quotes and brackets in tag values.
 - Playlists with file links, percent-encoded names, backslashes or UTF-16 text open correctly.
+- A playlist that lists a file twice no longer opens it twice.
 - Crash when changing the case of some ligatures, and a freeze on albums with a date in the track number.
 - Number Tracks no longer writes disc numbers such as 2/1.
 - The Discogs token is sent only to Discogs. A Keychain permission prompt no longer freezes the window.

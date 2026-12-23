@@ -69,7 +69,7 @@ final class LibraryModel {
     @ObservationIgnored private var loadingSources: [UUID] = []
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
     /// Column under the pointer, used to pick which cell a double-click edits.
-    @ObservationIgnored var hoveredField: String?
+    @ObservationIgnored var hoveredCell: CellRef?
 
     // MARK: Caches (not observed; keyed on observed inputs)
 
@@ -414,8 +414,12 @@ final class LibraryModel {
             alert = AlertInfo(title: "Nothing to open", message: "\(message).")
             return
         }
-        let known = Set(items.map(\.url.standardizedFileURL)).union(loadingURLs)
-        let fresh = urls.filter { !known.contains($0.standardizedFileURL) }
+        // Also catches a playlist that lists the same file twice.
+        var known = Set(items.map(\.url.standardizedFileURL)).union(loadingURLs)
+        var fresh: [URL] = []
+        for url in urls {
+            if known.insert(url.standardizedFileURL).inserted { fresh.append(url) }
+        }
         guard !fresh.isEmpty else {
             setStatus("\(newSource.name) is already open")
             return
