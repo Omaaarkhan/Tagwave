@@ -82,8 +82,17 @@ func normalizeKey(_ key: String) -> String {
 /// The field a tag read from a file belongs to. Unlike in text the user types, "description" isn't taken to mean
 /// the comment, because podcasts and audiobooks have both.
 func fieldName(forTag key: String) -> String {
-    let isDescription = key.trimmingCharacters(in: .whitespaces).lowercased() == "description"
-    return isDescription ? "description" : normalizeKey(key)
+    let name = nameOfID3Comment(key.trimmingCharacters(in: .whitespaces))
+    return name.lowercased() == "description" ? "description" : normalizeKey(name)
+}
+
+/// ffmpeg 9 adds the language to an ID3 comment's name, and the comment's own name if it has one: "comment-eng",
+/// "comment-iTunNORM-eng". Older versions report those as "comment" and "iTunNORM", which this returns for both.
+private func nameOfID3Comment(_ key: String) -> String {
+    var parts = key.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+    guard parts.count > 1, parts[0].lowercased() == "comment" else { return key }
+    if let language = parts.last, language.count == 3, language.allSatisfy(\.isLetter) { parts.removeLast() }
+    return parts.count == 1 ? parts[0] : parts.dropFirst().joined(separator: "-")
 }
 
 /// Splits "3/12" into ("3", "12"). Either side may be empty.

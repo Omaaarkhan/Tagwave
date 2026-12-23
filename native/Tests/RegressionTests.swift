@@ -34,6 +34,13 @@ func runRegressionTests() {
     }
     expectTrue(matchFilesToTracks(files: files, tracks: tracks).map(\.trackIndex) == [1, 2, 3], "titles win over shifted track numbers")
 
+    // ffmpeg 9 and older versions name ID3 comments differently.
+    expect(fieldName(forTag: "comment-eng"), "comment", "comment with a language")
+    expect(fieldName(forTag: "comment-iTunNORM-eng"), fieldName(forTag: "iTunNORM"), "named comment with a language")
+    expect(fieldName(forTag: "comment-iTunNORM"), fieldName(forTag: "iTunNORM"), "named comment without a language")
+    expect(fieldName(forTag: "comment-Well-known-eng"), "well_known", "comment name with a hyphen")
+    expect(fieldName(forTag: "comment"), "comment", "plain comment")
+
     runPlaylistTests()
 }
 

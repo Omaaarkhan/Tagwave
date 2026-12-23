@@ -279,6 +279,7 @@ extension MediaTools {
         _ = try ProcessRunner.check(try find("ffmpeg"), ["-v", "error", "-y"] + inputs + maps + copyAll + ["-c", "copy"] + options + [output.path])
 
         if container == .mp4 { try restoreMP4Tags(from: url, in: output, changes: changes) }
+        if container == .ogg { try OggPages.restoreEnd(of: output, from: url) }
     }
 
     /// Arguments that set or clear the changed fields, including under any other name the file has them.
