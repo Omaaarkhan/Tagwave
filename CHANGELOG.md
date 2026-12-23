@@ -23,6 +23,8 @@ All notable changes to Tagwave are listed here. The format follows [Keep a Chang
 - The Discogs token is sent only to Discogs. A Keychain permission prompt no longer freezes the window.
 - Case-only renames work, saved artwork never overwrites an existing file, and undoing a rename removes the folders it created.
 - Conversions keep tags, unsaved edits, artwork and 24-bit audio.
+- ffmpeg 9: comments in MP3 and AIFF files show up again.
+- Saving Ogg files no longer adds a few milliseconds of silence at the end.
 
 ### Added
 
