@@ -5,7 +5,8 @@ import SwiftUI
 struct RenameSheet: View {
     let targets: [AudioItem]
     @Environment(LibraryModel.self) private var model
-    @AppStorage(Prefs.renamePattern) private var pattern = Prefs.defaultRenamePattern
+    /// Remembered only when it's used, so trying a pattern out and cancelling doesn't change the default.
+    @State private var pattern = UserDefaults.standard.string(forKey: Prefs.renamePattern) ?? Prefs.defaultRenamePattern
 
     var body: some View {
         let rows = model.renamePreview(pattern: pattern, targets: targets)
@@ -21,6 +22,7 @@ struct RenameSheet: View {
             primaryDisabled: renamable == 0,
             width: 760
         ) {
+            UserDefaults.standard.set(pattern, forKey: Prefs.renamePattern)
             model.performRename(rows)
         } content: {
             VStack(alignment: .leading, spacing: 12) {
@@ -66,7 +68,8 @@ struct RenameSheet: View {
 struct TagsFromFilenameSheet: View {
     let targets: [AudioItem]
     @Environment(LibraryModel.self) private var model
-    @AppStorage(Prefs.filenamePattern) private var pattern = Prefs.defaultFilenamePattern
+    /// Remembered only when it's used, so trying a pattern out and cancelling doesn't change the default.
+    @State private var pattern = UserDefaults.standard.string(forKey: Prefs.filenamePattern) ?? Prefs.defaultFilenamePattern
 
     var body: some View {
         let parsed = targets.map { ($0, tagsFromFilename(stem: $0.url.deletingPathExtension().lastPathComponent, pattern: pattern)) }
@@ -86,6 +89,7 @@ struct TagsFromFilenameSheet: View {
             primaryDisabled: matched == 0,
             width: 760
         ) {
+            UserDefaults.standard.set(pattern, forKey: Prefs.filenamePattern)
             model.applyTagsFromFilename(pattern: pattern, targets: targets)
         } content: {
             VStack(alignment: .leading, spacing: 12) {
@@ -250,7 +254,8 @@ struct AutoNumberSheet: View {
         let rows = targets.compactMap { item -> ChangeRow? in
             guard let entry = plan[item.id] else { return nil }
             let newTrack = entry.track + (entry.disc.map { "  (disc \($0))" } ?? "")
-            let oldTrack = (item.tags["track"] ?? "") + (setDisc ? "  (disc \(item.tags["disc"] ?? "—"))" : "")
+            let oldDisc = item.tags["disc"] ?? ""
+            let oldTrack = (item.tags["track"] ?? "") + (setDisc ? "  (disc \(oldDisc.isEmpty ? "—" : oldDisc))" : "")
             return ChangeRow(file: item.shortName, field: "Track", old: oldTrack, new: newTrack)
         }
         SheetScaffold(
@@ -283,9 +288,10 @@ struct AutoNumberSheet: View {
                         Color.clear.frame(width: 1, height: 1)
                         HStack {
                             Stepper(value: $discNumber, in: 1...99) { Text("Disc \(discNumber)").monospacedDigit() }
-                            Stepper(value: $discTotal, in: 1...99) { Text("of \(discTotal)").monospacedDigit() }
+                            Stepper(value: $discTotal, in: discNumber...99) { Text("of \(discTotal)").monospacedDigit() }
                         }
                         .disabled(!setDisc)
+                        .onChange(of: discNumber) { _, number in discTotal = max(discTotal, number) }
                     }
                 }
                 ChangePreview(rows: rows)
@@ -326,7 +332,7 @@ struct AutoNumberSheet: View {
 struct TagToTagSheet: View {
     let targets: [AudioItem]
     @Environment(LibraryModel.self) private var model
-    @AppStorage(Prefs.tagToTagFormat) private var format = Prefs.defaultTagToTagFormat
+    @State private var format = UserDefaults.standard.string(forKey: Prefs.tagToTagFormat) ?? Prefs.defaultTagToTagFormat
     @State private var destination = "comment"
 
     var body: some View {
@@ -352,6 +358,7 @@ struct TagToTagSheet: View {
             primaryDisabled: count == 0,
             width: 760
         ) {
+            UserDefaults.standard.set(format, forKey: Prefs.tagToTagFormat)
             model.applyChanges("Copy Between Fields", changes)
         } content: {
             VStack(alignment: .leading, spacing: 12) {

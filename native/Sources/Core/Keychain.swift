@@ -8,7 +8,21 @@ enum Keychain {
     static let lastFMService = "\(appName) Last.fm API key"
     static let lastFMAccount = "lastfm"
 
-    static var lastFMKey: String? { read(service: lastFMService, account: lastFMAccount) }
+    /// Whether something is stored. Doesn't unlock it, so macOS never asks for permission.
+    static func hasValue(service: String = discogsService, account: String = discogsAccount) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// Reads in the background: macOS can ask for permission first, and waits for the answer.
+    static func load(service: String = discogsService, account: String = discogsAccount) async -> String? {
+        await Task.detached { read(service: service, account: account) }.value
+    }
 
     static func read(service: String = discogsService, account: String = discogsAccount) -> String? {
         let query: [String: Any] = [

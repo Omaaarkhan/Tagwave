@@ -33,6 +33,11 @@ enum AudioConversionFormat: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+/// MP4 files, whose tags need help beyond ffmpeg. See `MP4Tags`.
+let mp4Extensions: Set<String> = ["m4a", "m4b", "m4v", "mp4"]
+/// Formats that can hold a real video stream as well as artwork.
+private let videoExtensions: Set<String> = ["mp4", "m4v", "mkv", "webm"]
+
 enum MediaTools {
     static let ffmpegPathKey = "ffmpegPath"
     static let ffprobePathKey = "ffprobePath"
@@ -78,7 +83,7 @@ enum MediaTools {
     }
 
     static func ffprobeJSON(_ url: URL, includeFormat: Bool = true) throws -> [String: Any] {
-        var args = ["-v", "quiet", "-print_format", "json"]
+        var args = ["-v", "error", "-print_format", "json"]
         if includeFormat { args.append("-show_format") }
         args += ["-show_streams", url.path]
         let data = try ProcessRunner.check(try find("ffprobe"), args)
@@ -100,8 +105,15 @@ enum MediaTools {
                 rawTags = streamTags
             }
             var tags: [String: String] = [:]
-            for (key, value) in rawTags {
-                tags[normalizeKey(key)] = "\(value)"
+            // Two tags can mean the same field, such as DATE and YEAR. The one with the field's own name wins.
+            for (key, value) in rawTags.sorted(by: { $0.key < $1.key }) {
+                let field = fieldName(forTag: key)
+                let hasOwnName = key.lowercased() == field
+                if hasOwnName || tags[field] == nil { tags[field] = "\(value)" }
+            }
+            if mp4Extensions.contains(url.pathExtension.lowercased()), tags["bpm"] == nil,
+               let file = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                tags["bpm"] = MP4Tags.bpm(in: file)
             }
             for field in commonFields where tags[field] == nil {
                 tags[field] = ""
@@ -132,6 +144,7 @@ enum MediaTools {
             }
             if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) {
                 if let size = attrs[.size] as? Int64 {
+                    technical["file_bytes"] = String(size)
                     technical["file_size"] = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
                 }
                 if let date = attrs[.modificationDate] as? Date {
@@ -162,179 +175,97 @@ enum MediaTools {
         return String(format: "%d:%02d", minutes, secs)
     }
 
-    static func tempOutput(for url: URL) -> URL {
-        let folder = url.deletingLastPathComponent()
-        let name = ".\(url.deletingPathExtension().lastPathComponent).tagwave.\(UUID().uuidString).\(url.pathExtension)"
-        return folder.appendingPathComponent(name)
-    }
-
-    static func uniqueConversionOutput(for url: URL, format: AudioConversionFormat) -> URL {
-        let folder = url.deletingLastPathComponent()
-        let stem = url.deletingPathExtension().lastPathComponent
-        let targetExtension = format.fileExtension
-        let direct = folder.appendingPathComponent(stem).appendingPathExtension(targetExtension)
-        if url.pathExtension.lowercased() != targetExtension && !FileManager.default.fileExists(atPath: direct.path) {
-            return direct
-        }
-        var counter = 1
-        while true {
-            let suffix = counter == 1 ? "converted" : "converted \(counter)"
-            let candidate = folder.appendingPathComponent("\(stem) (\(suffix))").appendingPathExtension(targetExtension)
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
-            counter += 1
-        }
-    }
-
-    /// Writes `item.tags` into the file through a temporary copy.
-    /// Keys that existed on disk but were removed are written empty so ffmpeg drops them.
-    static func save(_ item: AudioItem) throws {
-        let output = tempOutput(for: item.url)
-        var args = ["-v", "error", "-y", "-i", item.url.path, "-map", "0", "-map_metadata", "0", "-c", "copy"]
-        let keys = Set(item.tags.keys).union(commonFields).union(item.diskTags.keys)
-        for key in keys.sorted() {
-            args += ["-metadata", "\(key)=\(item.tags[key] ?? "")"]
-        }
-        if item.url.pathExtension.lowercased() == "mp3" {
-            args += ["-id3v2_version", "3"]
-        }
-        args.append(output.path)
-        do {
-            _ = try ProcessRunner.check(try find("ffmpeg"), args)
-            if FileManager.default.fileExists(atPath: item.url.path) {
-                _ = try FileManager.default.replaceItemAt(item.url, withItemAt: output)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
-        }
-    }
-
-    static func convert(_ item: AudioItem, to format: AudioConversionFormat) throws -> URL {
-        let output = uniqueConversionOutput(for: item.url, format: format)
-        var args = ["-v", "error", "-y", "-i", item.url.path, "-map", "0:a:0", "-map_metadata", "0", "-vn"]
-        args += format.ffmpegCodecArguments
-        if format == .mp3 {
-            args += ["-id3v2_version", "3"]
-        } else if format == .m4a {
-            args += ["-movflags", "use_metadata_tags"]
-        }
-        args.append(output.path)
-        do {
-            _ = try ProcessRunner.check(try find("ffmpeg"), args)
-            return output
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
-        }
-    }
-
-    static func ensureCoverSafe(_ url: URL) throws {
-        let json = try ffprobeJSON(url, includeFormat: false)
-        for stream in json["streams"] as? [[String: Any]] ?? [] where (stream["codec_type"] as? String) == "video" {
-            let disposition = stream["disposition"] as? [String: Any] ?? [:]
-            if (disposition["attached_pic"] as? Int) != 1 {
-                throw ToolError.processFailed("Refusing to change artwork on \(url.lastPathComponent) because it contains a video stream.")
-            }
-        }
-    }
-
     /// Returns the embedded cover's original encoded bytes (JPEG or PNG).
     static func coverData(from url: URL) throws -> Data {
-        let data = try ProcessRunner.check(try find("ffmpeg"), [
-            "-v", "error", "-i", url.path, "-map", "0:v:0", "-frames:v", "1", "-c", "copy", "-f", "image2pipe", "-"
-        ])
+        var stream = "0:v:0"
+        if videoExtensions.contains(url.pathExtension.lowercased()), let cover = try MediaProbe(url).coverStreams.first {
+            stream = "0:\(cover.index)"
+        }
+        let data = try pictureData(from: url, stream: stream)
         guard !data.isEmpty else { throw ToolError.badData("No artwork in \(url.lastPathComponent).") }
         return data
     }
 
-    static func extractCover(from url: URL, to destination: URL) throws {
-        _ = try ProcessRunner.check(try find("ffmpeg"), [
-            "-v", "error", "-y", "-i", url.path, "-map", "0:v:0", "-frames:v", "1", destination.path
+    static func pictureData(from url: URL, stream: String) throws -> Data {
+        try ProcessRunner.check(try find("ffmpeg"), [
+            "-v", "error", "-i", url.path, "-map", stream, "-frames:v", "1", "-c", "copy", "-f", "image2pipe", "-"
         ])
-    }
-
-    static func removeCover(from url: URL) throws {
-        try ensureCoverSafe(url)
-        let output = tempOutput(for: url)
-        do {
-            _ = try ProcessRunner.check(try find("ffmpeg"), [
-                "-v", "error", "-y", "-i", url.path, "-map", "0", "-map", "-0:v", "-map_metadata", "0", "-c", "copy", output.path
-            ])
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: output)
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
-        }
-    }
-
-    static func replaceCover(on url: URL, image: URL) throws {
-        try ensureCoverSafe(url)
-        let output = tempOutput(for: url)
-        var args = [
-            "-v", "error", "-y", "-i", url.path, "-i", image.path,
-            "-map", "0", "-map", "-0:v", "-map", "1:v:0", "-map_metadata", "0", "-c", "copy",
-            "-disposition:v:0", "attached_pic",
-            "-metadata:s:v", "title=Album cover",
-            "-metadata:s:v", "comment=Cover (front)"
-        ]
-        if url.pathExtension.lowercased() == "mp3" { args += ["-id3v2_version", "3"] }
-        args.append(output.path)
-        do {
-            _ = try ProcessRunner.check(try find("ffmpeg"), args)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: output)
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
-        }
-    }
-
-    static func setCoverProperties(on url: URL, type: String?, description: String?) throws {
-        try ensureCoverSafe(url)
-        let output = tempOutput(for: url)
-        var args = ["-v", "error", "-y", "-i", url.path, "-map", "0", "-map_metadata", "0", "-c", "copy", "-disposition:v", "attached_pic"]
-        if let description { args += ["-metadata:s:v", "title=\(description)"] }
-        if let type { args += ["-metadata:s:v", "comment=\(type)"] }
-        args.append(output.path)
-        do {
-            _ = try ProcessRunner.check(try find("ffmpeg"), args)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: output)
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
-        }
     }
 }
 
+private func isAudioFile(_ url: URL) -> Bool {
+    guard supportedExtensions.contains(url.pathExtension.lowercased()) else { return false }
+    return (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+}
+
+/// Finds the audio files in files and folders. Links are followed to the real file. Apps and project packages
+/// (GarageBand, Logic) are skipped, because the sounds inside them belong to the package.
 func scanAudioFiles(urls: [URL], recursive: Bool) -> [URL] {
     var result: [URL] = []
-    for url in urls {
+    for link in urls {
+        let url = link.resolvingSymlinksInPath()
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
         if !isDir.boolValue {
-            if supportedExtensions.contains(url.pathExtension.lowercased()) { result.append(url) }
+            if isAudioFile(url) { result.append(url) }
             continue
         }
         if recursive {
-            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
-                for case let fileURL as URL in enumerator where supportedExtensions.contains(fileURL.pathExtension.lowercased()) {
-                    result.append(fileURL)
+            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
+                for case let fileURL as URL in enumerator {
+                    let target = fileURL.resolvingSymlinksInPath()
+                    if isAudioFile(target) { result.append(target) }
                 }
             }
         } else if let children = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            result += children.filter { supportedExtensions.contains($0.pathExtension.lowercased()) }
+            for child in children {
+                let target = child.resolvingSymlinksInPath()
+                if isAudioFile(target) { result.append(target) }
+            }
         }
     }
     return Array(Set(result.map(\.standardizedFileURL))).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
 }
 
+/// The audio files a playlist (M3U or M3U8) lists. Streams and paths on a Windows drive are left out.
 func readPlaylist(_ url: URL) -> [URL] {
-    guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { return [] }
-    return text.split(whereSeparator: \.isNewline).compactMap { raw in
-        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
-        let resolved = line.hasPrefix("/") ? URL(fileURLWithPath: line) : url.deletingLastPathComponent().appendingPathComponent(line)
-        return supportedExtensions.contains(resolved.pathExtension.lowercased()) ? resolved.standardizedFileURL : nil
+    guard let data = try? Data(contentsOf: url), let text = playlistText(data) else { return [] }
+    var result: [URL] = []
+    for rawLine in text.split(whereSeparator: \.isNewline) {
+        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+        guard let entry = playlistEntry(line, folder: url.deletingLastPathComponent()) else { continue }
+        if supportedExtensions.contains(entry.pathExtension.lowercased()) { result.append(entry.standardizedFileURL) }
     }
+    return result
+}
+
+private func playlistText(_ data: Data) -> String? {
+    if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16) }
+    let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+    return text?.replacingOccurrences(of: "\u{FEFF}", with: "")
+}
+
+private func playlistEntry(_ line: String, folder: URL) -> URL? {
+    if line.lowercased().hasPrefix("file:") {
+        guard let link = URL(string: line), !link.path.isEmpty else { return nil }
+        return URL(fileURLWithPath: link.path)
+    }
+    let isOnWindowsDrive = line.range(of: "^[A-Za-z]:[\\\\/]", options: .regularExpression) != nil
+    guard !line.contains("://"), !isOnWindowsDrive else { return nil }
+
+    func resolve(_ path: String) -> URL {
+        let expanded = (path as NSString).expandingTildeInPath
+        return expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : folder.appendingPathComponent(expanded)
+    }
+    // Some apps percent-encode paths, and Windows apps use backslashes. Both are also legal in file names,
+    // so the path as written is tried first.
+    let spellings = [line, line.removingPercentEncoding ?? line, line.replacingOccurrences(of: "\\", with: "/")]
+    for spelling in spellings {
+        let candidate = resolve(spelling)
+        if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+    }
+    return resolve(line)
 }
 
 func writeImage(_ image: NSImage, to url: URL, format: CoverImageFormat, quality: Int) throws {

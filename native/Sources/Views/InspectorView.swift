@@ -82,6 +82,8 @@ struct InspectorField: View {
 
     @Environment(LibraryModel.self) private var model
     @State private var draft = ""
+    /// The text last read from the files. `draft` differs from it only while there's typing to commit.
+    @State private var loaded = ""
     @State private var editingIDs: [UUID]?
     @FocusState private var focused: Bool
 
@@ -91,37 +93,57 @@ struct InspectorField: View {
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .focused($focused)
-            .onAppear { draft = value.text }
-            .onChange(of: value) { _, newValue in
-                if !focused { draft = newValue.text }
+            .onAppear { load(ids) }
+            .onChange(of: value) { _, _ in
+                // Undo, for example, changes the files under a field that still has focus.
+                if draft == loaded { load(ids) }
             }
             .onChange(of: ids) { _, newIDs in
-                if !focused { draft = model.fieldValue(field, ids: newIDs).text }
+                commit()
+                if focused { editingIDs = newIDs }
+                load(newIDs)
             }
             .onChange(of: focused) { _, isFocused in
                 if isFocused {
                     editingIDs = ids
                 } else {
                     commit()
+                    editingIDs = nil
+                    load(ids)
                 }
             }
+            .onChange(of: draft) { _, text in
+                if focused { model.noteTyping(text, field: field, ids: editingIDs ?? ids) }
+            }
             .onSubmit(commit)
+            .onExitCommand {
+                model.pendingEdit = nil
+                load(editingIDs ?? ids)
+                focused = false
+            }
             .help(value.isMixed ? "Multiple values" : draft)
             .contextMenu {
                 Button("Clear for \(ids.count == 1 ? "This File" : "All \(ids.count) Files")") {
                     model.setField(field, value: "", ids: ids)
-                    draft = ""
+                    load(ids)
                 }
             }
     }
 
+    private func load(_ ids: [UUID]) {
+        loaded = model.fieldValue(field, ids: ids).text
+        draft = loaded
+    }
+
+    /// Stages the text for the files that were selected when typing began.
     private func commit() {
+        guard draft != loaded else { return }
+        loaded = draft
         let target = editingIDs ?? ids
-        editingIDs = nil
-        let current = model.fieldValue(field, ids: target)
-        if current.isMixed && draft.isEmpty { return }
-        if case .value(let existing) = current, existing == draft { return }
-        model.setField(field, value: draft, ids: target)
+        model.pendingEdit = nil
+        if model.wouldChange(field, to: draft, ids: target) {
+            model.setField(field, value: draft, ids: target)
+        }
     }
 }
 
@@ -369,10 +391,16 @@ struct ArtworkImage: View {
     var thumbnail = true
     var keepAspect = true
     @State private var image: NSImage?
+    @State private var failed = false
 
     var body: some View {
         Group {
-            if let image {
+            if failed {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .help("The artwork couldn't be read")
+            } else if let image {
                 if keepAspect {
                     Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                 } else {
@@ -383,8 +411,13 @@ struct ArtworkImage: View {
             }
         }
         .task(id: "\(item.id)-\(item.artworkRevision)-\(thumbnail)") {
+            failed = false
             image = ArtworkCache.shared.cachedImage(for: item, thumbnail: thumbnail)
-            if image == nil { image = await ArtworkCache.shared.image(for: item, thumbnail: thumbnail) }
+            guard image == nil else { return }
+            let loaded = await ArtworkCache.shared.image(for: item, thumbnail: thumbnail)
+            guard !Task.isCancelled else { return }
+            image = loaded
+            failed = loaded == nil
         }
     }
 }

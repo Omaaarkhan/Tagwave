@@ -86,6 +86,8 @@ struct CoreTests {
         expectTrue(albumHealth(noTotals).contains { if case .missingTotals = $0.kind { return true } else { return false } }, "missing totals found")
 
         runArtworkTests()
+        runRegressionTests()
+        runRoundTripTests()
 
         print("\(checks - failures)/\(checks) checks passed")
         exit(failures == 0 ? 0 : 1)

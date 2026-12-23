@@ -27,6 +27,7 @@ struct ContentView: View {
         .frame(minWidth: 960, minHeight: 560)
         .onAppear {
             model.undoManager = undoManager
+            AppDelegate.model = model
             AppDelegate.openHandler = { model.openDropped($0) }
             if !AppDelegate.pendingURLs.isEmpty {
                 model.openDropped(AppDelegate.pendingURLs)
@@ -34,9 +35,9 @@ struct ContentView: View {
             }
             openLaunchArguments()
         }
+        .onDisappear { AppDelegate.openHandler = nil }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
         .onChange(of: model.selection) { _, _ in
-            if model.editingCell.map({ !model.selection.contains($0.id) }) ?? false { model.editingCell = nil }
             if model.quickLookURL != nil { model.quickLookURL = model.selectedItems.first?.url }
         }
     }
@@ -231,8 +232,8 @@ struct SaveButton: View {
             .padding(.horizontal, 4)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(count == 0 || model.isBusy)
-        .help(count == 0 ? "No unsaved changes" : "Write \(count) changed \(count == 1 ? "file" : "files") (⌘S)")
+        .disabled(!model.hasUnsavedChanges || model.isWriting)
+        .help(count == 0 ? "Save changes (⌘S)" : "Write \(count) changed \(count == 1 ? "file" : "files") (⌘S)")
     }
 }
 
@@ -269,7 +270,7 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let progress = model.progress {
+            if let progress = model.progress, progress.total > 0 {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                     .frame(width: 120)
                 Text("Reading \(progress.done) of \(progress.total)…")
@@ -282,7 +283,7 @@ struct StatusBar: View {
             if !model.selection.isEmpty {
                 Text("\(model.selection.count) of \(model.visibleItems.count) selected")
             } else if !model.items.isEmpty {
-                Text("\(model.visibleItems.count) files")
+                Text(fileCount(model.visibleItems.count))
             }
         }
         .font(.callout)

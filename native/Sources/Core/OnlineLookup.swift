@@ -45,6 +45,7 @@ enum OnlineLookup {
     static let userAgent = "\(appName)/\(appVersion) (+https://github.com/Omaaarkhan/Tagwave)"
 
     static func fetchJSON(_ url: URL, token: String? = nil) async throws -> Any {
+        await RequestPacer.shared.wait(for: url)
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -59,9 +60,13 @@ enum OnlineLookup {
     }
 
     static func fetchData(_ url: URL, token: String? = nil) async throws -> Data {
+        await RequestPacer.shared.wait(for: url)
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if let token, !token.isEmpty {
+        // The address comes from a server's answer, so the token only goes to Discogs itself.
+        let host = url.host ?? ""
+        let isDiscogs = host == "discogs.com" || host.hasSuffix(".discogs.com")
+        if let token, !token.isEmpty, isDiscogs, url.scheme == "https" {
             request.setValue("Discogs token=\(token)", forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -107,7 +112,7 @@ enum OnlineLookup {
             URLQueryItem(name: "fmt", value: "json"),
             URLQueryItem(name: "limit", value: "25")
         ]
-        let json = try await fetchJSON(components.url!) as? [String: Any] ?? [:]
+        let json = try await fetchJSON(components.urlEscapingPlus) as? [String: Any] ?? [:]
         let releases = json["releases"] as? [[String: Any]] ?? []
         return releases.compactMap { release in
             guard let id = release["id"] as? String else { return nil }
@@ -157,7 +162,7 @@ enum OnlineLookup {
                              label: labels.first ?? "",
                              genre: (genres.first?["name"] as? String).map(smartTitleCase) ?? "",
                              tracks: tracks,
-                             coverURL: hasFront ? URL(string: "https://coverartarchive.org/release/\(summary.id)/front-500") : nil)
+                             coverURL: hasFront ? URL(string: "https://coverartarchive.org/release/\(summary.id)/front-1200") : nil)
     }
 
     static func searchDiscogs(artist: String, album: String, token: String) async throws -> [ReleaseSummary] {
@@ -169,7 +174,7 @@ enum OnlineLookup {
         ]
         if !artist.isEmpty { components.queryItems?.append(URLQueryItem(name: "artist", value: artist)) }
         if !album.isEmpty { components.queryItems?.append(URLQueryItem(name: "release_title", value: album)) }
-        let json = try await fetchJSON(components.url!, token: token) as? [String: Any] ?? [:]
+        let json = try await fetchJSON(components.urlEscapingPlus, token: token) as? [String: Any] ?? [:]
         let results = json["results"] as? [[String: Any]] ?? []
         return results.compactMap { result in
             guard let id = result["id"] as? Int else { return nil }
@@ -186,6 +191,12 @@ enum OnlineLookup {
                                   trackCount: nil, score: nil,
                                   resourceURL: result["resource_url"] as? String)
         }
+    }
+
+    /// Discogs gives an unknown year as 0.
+    private static func discogsYear(_ value: Any?) -> String? {
+        guard let value, let year = Int("\(value)"), year > 0 else { return nil }
+        return String(year)
     }
 
     static func discogsRelease(_ summary: ReleaseSummary, token: String) async throws -> ReleaseDetail {
@@ -218,7 +229,7 @@ enum OnlineLookup {
         let primary = images.first { ($0["type"] as? String) == "primary" } ?? images.first
         return ReleaseDetail(summary: summary,
                              albumArtist: albumArtist,
-                             date: "\(release["year"] ?? summary.date)",
+                             date: discogsYear(release["year"]) ?? discogsYear(summary.date) ?? "",
                              label: ((release["labels"] as? [[String: Any]])?.first?["name"] as? String ?? "")
                                 .replacingOccurrences(of: " \\(\\d+\\)$", with: "", options: .regularExpression),
                              genre: (release["styles"] as? [String])?.first ?? (release["genres"] as? [String])?.first ?? "",
@@ -259,25 +270,26 @@ func titleSimilarity(_ a: String, _ b: String) -> Double {
     return 1 - Double(previous[y.count]) / Double(max(x.count, y.count))
 }
 
-/// Pairs files with release tracks: by disc/track number when the files are numbered consistently,
-/// then by title, then by remaining position. Returns one match per file, in the order given.
+/// Pairs files with release tracks: by disc/track number where the title agrees, then by title, then by
+/// number alone, then by remaining position. Returns one match per file, in the order given.
 func matchFilesToTracks(files: [AudioItem], tracks: [ReleaseTrack]) -> [TrackMatch] {
     var result = Array(repeating: TrackMatch(trackIndex: nil, quality: .none, reason: "No matching track"), count: files.count)
     var usedTracks = Set<Int>()
 
-    // 1. Disc + track numbers.
     let numbered = files.allSatisfy { $0.trackNumber != nil }
-    if numbered {
-        for (fi, file) in files.enumerated() {
-            let disc = file.discNumber ?? 1
-            if let ti = tracks.firstIndex(where: { $0.disc == disc && $0.number == file.trackNumber }), !usedTracks.contains(ti) {
-                let similarity = titleSimilarity(file.tags["title"] ?? "", tracks[ti].title)
-                let title = file.tags["title"] ?? ""
-                let quality: MatchQuality = title.isEmpty || similarity > 0.5 ? .strong : .weak
-                result[fi] = TrackMatch(trackIndex: ti, quality: quality, reason: quality == .strong ? "Matched by track number" : "Track number matches, title differs")
-                usedTracks.insert(ti)
-            }
-        }
+    func trackWithSameNumber(as file: AudioItem) -> Int? {
+        guard numbered else { return nil }
+        let index = tracks.firstIndex { $0.disc == file.discNumber ?? 1 && $0.number == file.trackNumber }
+        return index.flatMap { usedTracks.contains($0) ? nil : $0 }
+    }
+
+    // 1. Disc + track numbers, unless the title says otherwise: one extra intro on the release shifts every number.
+    for (fi, file) in files.enumerated() {
+        guard let ti = trackWithSameNumber(as: file) else { continue }
+        let title = file.tags["title"] ?? ""
+        guard title.isEmpty || titleSimilarity(title, tracks[ti].title) > 0.5 else { continue }
+        result[fi] = TrackMatch(trackIndex: ti, quality: .strong, reason: "Matched by track number")
+        usedTracks.insert(ti)
     }
 
     // 2. Titles.
@@ -295,7 +307,14 @@ func matchFilesToTracks(files: [AudioItem], tracks: [ReleaseTrack]) -> [TrackMat
         }
     }
 
-    // 3. Remaining files take remaining tracks in order.
+    // 3. The number alone.
+    for (fi, file) in files.enumerated() where result[fi].trackIndex == nil {
+        guard let ti = trackWithSameNumber(as: file) else { continue }
+        result[fi] = TrackMatch(trackIndex: ti, quality: .weak, reason: "Track number matches, title differs")
+        usedTracks.insert(ti)
+    }
+
+    // 4. Remaining files take remaining tracks in order.
     var remaining = tracks.indices.filter { !usedTracks.contains($0) }.makeIterator()
     for fi in files.indices where result[fi].trackIndex == nil {
         guard let ti = remaining.next() else { break }

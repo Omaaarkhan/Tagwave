@@ -169,7 +169,9 @@ func albumHealth(_ album: AlbumGroup, minimumArtworkSize: Int = 1000) -> [Health
         } else if Set(numbers).count < numbers.count {
             numberingProblem = "\(prefix)Some tracks share the same number."
         } else if let maxNumber = numbers.max(), maxNumber != numbers.count || numbers.min() != 1 {
-            let missing = Set(1...max(maxNumber, 1)).subtracting(numbers).sorted()
+            // Only the first few are shown, and a track number can be huge (some podcasts use the date).
+            let present = Set(numbers)
+            let missing = Array((1...max(maxNumber, 1)).lazy.filter { !present.contains($0) }.prefix(5))
             numberingProblem = missing.isEmpty
                 ? "\(prefix)Track numbers don't start at 1."
                 : "\(prefix)Track numbers skip \(missing.prefix(4).map(String.init).joined(separator: ", "))\(missing.count > 4 ? "…" : "")."

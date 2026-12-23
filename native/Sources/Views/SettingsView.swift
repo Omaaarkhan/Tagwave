@@ -128,6 +128,7 @@ private struct KeychainSecretSection: View {
     let footer: String
     @State private var value = ""
     @State private var saved = false
+    @State private var failed = false
     @State private var hasStored = false
 
     var body: some View {
@@ -144,12 +145,17 @@ private struct KeychainSecretSection: View {
                     }
                 }
                 Button(saved ? "Saved" : "Save to Keychain") {
-                    Keychain.write(value.trimmingCharacters(in: .whitespacesAndNewlines), service: service, account: account)
+                    saved = Keychain.write(value.trimmingCharacters(in: .whitespacesAndNewlines), service: service, account: account)
+                    failed = !saved
                     refresh()
-                    value = ""
-                    saved = true
+                    if saved { value = "" }
                 }
                 .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if failed {
+                Label("The Keychain didn't accept it. Unlock your login Keychain and try again.", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
             }
         } header: {
             Text(title)
@@ -157,11 +163,14 @@ private struct KeychainSecretSection: View {
             Text(footer).foregroundStyle(.secondary)
         }
         .onAppear(perform: refresh)
-        .onChange(of: value) { _, _ in saved = false }
+        .onChange(of: value) { _, newValue in
+            // Saving empties the field itself, which shouldn't take the confirmation away.
+            if !newValue.isEmpty { saved = false }
+        }
     }
 
     private func refresh() {
-        hasStored = Keychain.read(service: service, account: account) != nil
+        hasStored = Keychain.hasValue(service: service, account: account)
     }
 }
 
@@ -174,7 +183,9 @@ private struct ArtworkSettings: View {
         Form {
             Section {
                 Picker("Minimum size", selection: $minimumSize) {
-                    ForEach([600, 1000, 1400, 3000], id: \.self) { Text("\($0) px").tag($0) }
+                    ForEach([0, 600, 1000, 1400, 3000], id: \.self) { size in
+                        Text(size == 0 ? "Any" : "\(size) px").tag(size)
+                    }
                 }
             } footer: {
                 Text("Search results smaller than this are hidden by default, and albums with smaller artwork get a health warning.")

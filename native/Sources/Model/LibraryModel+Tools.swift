@@ -18,6 +18,15 @@ struct FileMove: Sendable {
     var to: URL
 }
 
+/// Renames that succeeded, filled in once they've run so Undo can reverse them.
+@MainActor
+private final class MoveRecord {
+    var moves: [FileMove] = []
+    /// Folders the renames created, removed again on undo if nothing else is in them.
+    var createdFolders: [URL] = []
+    var reversed: [FileMove] { moves.reversed().map { FileMove(id: $0.id, from: $0.to, to: $0.from) } }
+}
+
 extension LibraryModel {
     // MARK: Rename from tags
 
@@ -47,28 +56,57 @@ extension LibraryModel {
     func performRename(_ rows: [RenameRow]) {
         let moves = rows.filter(\.canRename).map { FileMove(id: $0.id, from: $0.from, to: $0.to) }
         guard !moves.isEmpty else { return }
-        let (done, failures) = applyMoves(moves)
-        if !done.isEmpty {
-            registerMoveUndo(done, actionName: "Rename from Tags")
-            setStatus("Renamed \(done.count) \(done.count == 1 ? "file" : "files"). Press ⌘Z to undo.")
-            appendLog("Renamed \(done.count) files")
+        queueMoves(actionName: "Rename from Tags", failureTitle: "Some files couldn't be renamed") { moves }
+    }
+
+    /// Queues renames behind any other file operation and registers their undo right away, so that during an
+    /// undo it's recorded as the redo. `moves` is read when the renames run, after the ones they reverse.
+    private func queueMoves(actionName: String, failureTitle: String, emptyFolders: @escaping @MainActor () -> [URL] = { [] },
+                            moves: @escaping @MainActor () -> [FileMove]) {
+        let record = MoveRecord()
+        if let undoManager {
+            undoManager.registerUndo(withTarget: self) { model in
+                MainActor.assumeIsolated {
+                    model.queueMoves(actionName: actionName, failureTitle: "Some renames couldn't be reversed",
+                                     emptyFolders: { record.createdFolders }, moves: { record.reversed })
+                }
+            }
+            undoManager.setActionName(actionName)
         }
-        report("Some files couldn't be renamed", failures: failures)
+        queueWrite { [self] in
+            let (done, failures) = applyMoves(moves(), record: record)
+            record.moves = done
+            // Deepest first. rmdir leaves a folder alone when anything is in it.
+            for folder in emptyFolders().sorted(by: { $0.path.count > $1.path.count }) { rmdir(folder.path) }
+            if !done.isEmpty { setStatus("Renamed \(fileCount(done.count)). Press ⌘Z to undo.") }
+            report(failureTitle, failures: failures)
+        }
     }
 
     /// Moves files on disk and updates their URLs. Returns the moves that succeeded.
-    private func applyMoves(_ moves: [FileMove]) -> ([FileMove], [String]) {
+    private func applyMoves(_ moves: [FileMove], record: MoveRecord) -> ([FileMove], [String]) {
         var done: [FileMove] = []
         var failures: [String] = []
         let fm = FileManager.default
         for move in moves {
             do {
+                var folder = move.to.deletingLastPathComponent()
+                while !fm.fileExists(atPath: folder.path), folder.pathComponents.count > 1 {
+                    record.createdFolders.append(folder)
+                    folder.deleteLastPathComponent()
+                }
                 try fm.createDirectory(at: move.to.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if move.from.path.lowercased() == move.to.path.lowercased() {
                     // Case-only rename on a case-insensitive volume: go through a temporary name.
                     let temp = move.from.deletingLastPathComponent().appendingPathComponent(".tagwave-rename-\(UUID().uuidString)")
                     try fm.moveItem(at: move.from, to: temp)
-                    try fm.moveItem(at: temp, to: move.to)
+                    do {
+                        try fm.moveItem(at: temp, to: move.to)
+                    } catch {
+                        // Never leave the file under its hidden temporary name.
+                        try? fm.moveItem(at: temp, to: move.from)
+                        throw error
+                    }
                 } else {
                     if fm.fileExists(atPath: move.to.path) {
                         throw ToolError.processFailed("A file already exists at \(move.to.path)")
@@ -83,19 +121,6 @@ extension LibraryModel {
             }
         }
         return (done, failures)
-    }
-
-    private func registerMoveUndo(_ moves: [FileMove], actionName: String) {
-        guard let undoManager else { return }
-        let reversed = moves.reversed().map { FileMove(id: $0.id, from: $0.to, to: $0.from) }
-        undoManager.registerUndo(withTarget: self) { model in
-            MainActor.assumeIsolated {
-                let (done, failures) = model.applyMoves(reversed)
-                model.registerMoveUndo(done, actionName: actionName)
-                model.report("Some renames couldn't be reversed", failures: failures)
-            }
-        }
-        undoManager.setActionName(actionName)
     }
 
     // MARK: Tag tools
@@ -122,8 +147,8 @@ extension LibraryModel {
     func convert(_ ids: [UUID], to format: AudioConversionFormat) {
         let targets = items(ids)
         guard !targets.isEmpty else { return }
-        isBusy = true
-        setStatus("Converting \(targets.count) files to \(format.rawValue)…")
+        beginJob()
+        setStatus("Converting \(fileCount(targets.count)) to \(format.rawValue)…")
         Task {
             let results = await Self.runConcurrently(targets, width: 3) { item -> (AudioItem?, String?) in
                 do {
@@ -134,10 +159,10 @@ extension LibraryModel {
                 }
             }
             let created = results.compactMap(\.0)
-            items.append(contentsOf: created)
-            selection = Set(created.map(\.id))
-            isBusy = false
-            setStatus("Converted \(created.count) files to \(format.rawValue)")
+            publish(created)
+            if !created.isEmpty { selection = Set(created.map(\.id)) }
+            endJob()
+            setStatus("Converted \(created.count) of \(fileCount(targets.count)) to \(format.rawValue)")
             created.forEach { appendLog("Created \($0.url.lastPathComponent)") }
             report("Some files couldn't be converted", failures: results.compactMap(\.1))
         }
@@ -145,6 +170,7 @@ extension LibraryModel {
 
     func confirmConvert(_ ids: [UUID], to format: AudioConversionFormat) {
         let count = ids.count
+        guard count > 0 else { return }
         confirmation = PendingConfirmation(
             title: "Convert \(count) \(count == 1 ? "file" : "files") to \(format.rawValue)?",
             message: "New \(format.rawValue) files are created next to the originals. The originals aren't changed.",
