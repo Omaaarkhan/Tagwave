@@ -1,5 +1,5 @@
-# Temporary: checks which GitHub Mac types can be assigned, using the same steps as ci.yml.
-name: Mac runner probe
+# Temporary: checks that this repository can get a non-Mac runner.
+name: Linux runner probe
 
 on:
   push:
@@ -10,31 +10,8 @@ permissions:
 
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
-
-      - name: Show toolchain
-        run: |
-          sw_vers
-          xcodebuild -version
-          swift --version
-
-      - name: Install ffmpeg
-        run: brew install ffmpeg
-
-      - name: Swift core tests
-        run: ./scripts/test_native.sh
-
-      - name: Build the app
-        if: always()
-        run: ./scripts/build_app.sh
-
-      - name: Python reference tests
-        if: always()
-        run: env PYTHONPYCACHEPREFIX=.pycache python3 -m unittest discover -s tests
+      - run: python3 -m unittest discover -s tests
