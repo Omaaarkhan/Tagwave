@@ -24,7 +24,9 @@ struct EmbeddedPicture: Equatable, Sendable {
     }
 
     static func typeNumber(named name: String) -> Int {
-        ffmpegCoverTypes.firstIndex { $0.caseInsensitiveCompare(name) == .orderedSame } ?? 0
+        // M4A and some other formats don't record a type. Their picture is the cover.
+        if name.isEmpty { return 3 }
+        return ffmpegCoverTypes.firstIndex { $0.caseInsensitiveCompare(name) == .orderedSame } ?? 0
     }
 
     /// The picture as a FLAC picture block, which is also what Ogg stores (base64 encoded) in its comments.

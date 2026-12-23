@@ -245,14 +245,18 @@ private func checkChapters(ffmpeg: String, folder: URL, front: Data, log: RoundT
     let chapters = folder.appendingPathComponent("chapters.txt")
     try ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=500\nEND=1000\ntitle=Two\n"
         .write(to: chapters, atomically: true, encoding: .utf8)
-    let file = try makeAudio("book.m4b", in: folder, ffmpeg: ffmpeg, ["-i", chapters.path, "-map", "0:a", "-map_chapters", "1", "-c:a", "aac"])
-    try edit(file, ["title": "Book"])
-    try MediaTools.setPictures([EmbeddedPicture(data: front)], on: file)
-    let output = try ProcessRunner.check(try MediaTools.find("ffprobe"), ["-v", "error", "-show_chapters", "-print_format", "json", file.path])
-    let json = try JSONSerialization.jsonObject(with: output) as? [String: Any]
-    let item = MediaTools.read(file)
-    log.add("m4b keeps chapters", (json?["chapters"] as? [Any])?.count == 2)
-    log.add("m4b saves with chapters", item.tags["title"] == "Book" && item.hasCover)
+    for kind in ["m4b", "m4v"] {
+        let file = try makeAudio("book.\(kind)", in: folder, ffmpeg: ffmpeg, ["-i", chapters.path, "-map", "0:a", "-map_chapters", "1", "-c:a", "aac"])
+        try edit(file, ["title": "Book"])
+        try MediaTools.setPictures([EmbeddedPicture(data: front)], on: file)
+        let output = try ProcessRunner.check(try MediaTools.find("ffprobe"), ["-v", "error", "-show_chapters", "-print_format", "json", file.path])
+        let json = try JSONSerialization.jsonObject(with: output) as? [String: Any]
+        let item = MediaTools.read(file)
+        log.add("\(kind) keeps chapters", (json?["chapters"] as? [Any])?.count == 2)
+        log.add("\(kind) saves with chapters", item.tags["title"] == "Book" && item.hasCover)
+        // M4A-style files don't record a picture type.
+        log.add("\(kind) cover counts as the front cover", try MediaTools.pictures(in: file).map(\.type) == [3])
+    }
 }
 
 /// Converted files keep tags, unsaved edits and artwork, and never share an output file.

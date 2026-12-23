@@ -94,9 +94,10 @@ struct InspectorField: View {
             .textFieldStyle(.roundedBorder)
             .focused($focused)
             .onAppear { load(ids) }
-            .onChange(of: value) { _, _ in
-                // Undo, for example, changes the files under a field that still has focus.
-                if draft == loaded { load(ids) }
+            .onChange(of: value) { _, newValue in
+                // Undo, for example, changes the files under a field that still has focus. Text that Save has
+                // just staged counts as loaded too, or a later Undo would be reversed on leaving the field.
+                if draft == loaded || draft == newValue.text { load(ids) }
             }
             .onChange(of: ids) { _, newIDs in
                 commit()

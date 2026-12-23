@@ -151,6 +151,10 @@ extension MediaTools {
         guard !written.hasError, abs(writtenDuration - probe.duration) <= max(2, probe.duration * 0.02) else {
             throw ToolError.processFailed("The rewritten copy didn't match the original, so the file was left as it was.")
         }
+        // Replacing a file that's gone would bring it back under its old name.
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw ToolError.processFailed("\(url.lastPathComponent) was moved or deleted while it was being saved.")
+        }
         _ = try FileManager.default.replaceItemAt(url, withItemAt: output)
         return written
     }
@@ -264,9 +268,9 @@ extension MediaTools {
             options += ["-id3v2_version", "3"]
         case "aif", "aiff":
             options += ["-write_id3v2", "1", "-id3v2_version", "3"]
-        case "m4a", "m4b":
+        case "m4a", "m4b", "m4v":
             // Chapters are stored twice, once as a text track that ffmpeg can't copy but does rebuild.
-            if !probe.hasVideo { maps += ["-map", "-0:d"] }
+            maps += ["-map", "-0:d"]
         default:
             break
         }
