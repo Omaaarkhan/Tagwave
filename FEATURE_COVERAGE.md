@@ -8,8 +8,8 @@ This table maps common Mp3tag workflows to what Tagwave does today. It's based o
 | --- | --- |
 | Batch tag editing | **Done.** In the inspector, multi-selection shows "Multiple values", and an edit applies to every selected file. Custom fields can be added. |
 | Edit in the file list | **Done.** Double-click a cell to edit it in place, or press Return to edit the title. |
-| Many audio formats | **Done**, through ffmpeg: MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, DSF, WavPack, Musepack, Matroska/WebM and WMA, as far as the local ffmpeg build supports them. |
-| Cover art | **Done for one front cover per file.** Add, paste, drop, copy, save, resize/convert, set the description and remove. Files with several embedded images aren't reordered. |
+| Many audio formats | **Done**, through ffmpeg: MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, WavPack, Matroska/WebM and WMA, as far as the local ffmpeg build supports them. DSF and Musepack are read-only. |
+| Cover art | **Done for one front cover per file.** Add, paste, drop, copy, save, resize/convert, set the description and remove. Other images embedded in the file are kept. |
 | Cover art search | **Done.** Find Artwork searches Apple Music, Deezer, the Cover Art Archive, Last.fm and Discogs. Results are ranked by match, resolution and source, and can be applied to a selection, an album, or every album missing artwork at once. Writes can be undone. |
 | Rename from tags | **Done.** Format string with live preview and filename sanitizing. |
 | Tags from filename | **Done.** `%field%` patterns with live preview. |
@@ -27,7 +27,7 @@ This table maps common Mp3tag workflows to what Tagwave does today. It's based o
 | Audio conversion | **Done.** Copies are written next to the originals, and the originals aren't changed. |
 | Actions and action groups | **Not yet.** The tag tools cover single steps, but there are no saved multi-step actions. |
 | Scripting language | **Partial.** Format strings support `%field%`, `$num()`, `$title()`, `$upper()`, `$lower()` and `$replace()`. |
-| In-place tag writing | **Not exactly.** ffmpeg writes a new copy of the file to a temporary file, then replaces the original. Audio isn't re-encoded, but this isn't byte-identical to a native tag writer. |
+| In-place tag writing | **Not exactly.** Tagwave writes a new copy of the file, reads it back, then replaces the original. ID3 tags are edited directly and other formats go through ffmpeg. Audio isn't re-encoded, but this isn't byte-identical to a native tag writer. |
 
 ## Known limits
 

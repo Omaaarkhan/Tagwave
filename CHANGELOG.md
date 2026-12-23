@@ -2,6 +2,41 @@
 
 All notable changes to Tagwave are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Crash when searching, filtering or sorting the file list, or removing files from it.
+- Saving no longer loses data that ffmpeg can't write: tags and artwork in AIFF files, BPM, sort fields and custom fields in M4A, extra fields in WAV, and ID3 frames Tagwave doesn't show, such as ratings, lyrics and extra pictures. Only the fields you changed are written, and each file is read back before it replaces the original.
+- Edits to Ogg and Opus files are saved. Before, they were dropped without a message.
+- Text you're still typing in a cell or the inspector is kept when you save, quit, search or select another file.
+- Undo while an inspector field has focus is no longer reversed when you leave the field.
+- Saving, artwork changes, renames and undo wait for each other, so quick actions in a row can't overwrite one another.
+- Quitting offers Save, Don't Save and Cancel when there are unsaved changes, and waits for files being written.
+- Release lookup adds artwork only to files that have none, unless all of them already have some, and uses a 1200 px image instead of 500 px.
+- Release lookup matches tracks by title before number, so an extra intro track no longer shifts every title. Slow answers can't replace newer results.
+- Format strings handle commas, quotes and brackets in tag values.
+- Playlists with file links, percent-encoded names, backslashes or UTF-16 text open correctly.
+- Crash when changing the case of some ligatures, and a freeze on albums with a date in the track number.
+- Number Tracks no longer writes disc numbers such as 2/1.
+- The Discogs token is sent only to Discogs. A Keychain permission prompt no longer freezes the window.
+- Case-only renames work, saved artwork never overwrites an existing file, and undoing a rename removes the folders it created.
+- Conversions keep tags, unsaved edits, artwork and 24-bit audio.
+
+### Added
+
+- Edit ▸ Find (⌘F) and File ▸ Close Window (⌘W).
+- "No results" screens with a button to clear the search, in both Files and Albums.
+- Artwork type and description changes can be undone.
+- A warning before removing files with unsaved changes from the list.
+- A message naming any fields a format couldn't store.
+
+### Changed
+
+- Smart filters in Albums view show whole albums, so health checks don't report hidden tracks as missing.
+- Patterns typed in a tool sheet become the default only when you use them, and size filters in Find Artwork no longer change Settings.
+- DSF and Musepack files are read-only, because ffmpeg can't write them.
+
 ## [1.0.0] - 2026-10-22
 
 The first public release: a native SwiftUI rewrite of the earlier TagForge prototype.
@@ -21,4 +56,5 @@ The first public release: a native SwiftUI rewrite of the earlier TagForge proto
 - Double-clicking empty title bar space follows the system "Double-click a window's title bar" setting.
 - Settings for patterns, ffmpeg paths, artwork size, and Last.fm and Discogs keys (stored in the Keychain).
 
+[Unreleased]: https://github.com/Omaaarkhan/Tagwave/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/Omaaarkhan/Tagwave/releases/tag/v1.0.0

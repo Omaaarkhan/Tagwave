@@ -21,6 +21,10 @@ jobs:
           xcodebuild -version
           swift --version
 
+      # The file format tests save and read back real files, and are skipped without it.
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+
       - name: Swift core tests
         run: ./scripts/test_native.sh
 

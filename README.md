@@ -84,7 +84,7 @@ To regenerate the icon from `assets/icon/*.svg`, run `./scripts/make_icon.sh`.
 - **Export and playlists.** Export the list as CSV, JSON or HTML, or save it as an M3U playlist.
 - **Undo.** Every edit can be undone until you save. The Activity window keeps a log of operations and errors.
 
-Supported containers are whatever your ffmpeg build handles, including MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, DSF, WavPack, Musepack, Matroska/WebM and WMA.
+Supported containers are whatever your ffmpeg build handles, including MP3, M4A/MP4, FLAC, Ogg, Opus, AIFF, WAV, WavPack, Matroska/WebM and WMA. DSF and Musepack files can be opened and converted, but not edited. When a format can't store a field, Tagwave tells you after saving.
 
 ## Keyboard shortcuts
 
@@ -93,6 +93,7 @@ Supported containers are whatever your ffmpeg build handles, including MP3, M4A/
 | Open Folder / Open Files | ⌘O / ⇧⌘O |
 | Save changed files / Save selected | ⌘S / ⌥⌘S |
 | Undo / Redo | ⌘Z / ⇧⌘Z |
+| Find | ⌘F |
 | Files view / Albums view | ⌘1 / ⌘2 |
 | Show or hide the inspector | ⌥⌘I |
 | Edit all tags in the inspector | ⌥⌘E |
@@ -121,7 +122,7 @@ Other preferences live in the app's standard user defaults (`io.github.omaaarkha
 ## Tests
 
 ```sh
-./scripts/test_native.sh                                       # Swift core tests
+./scripts/test_native.sh                                       # Swift core tests (file format tests need ffmpeg)
 env PYTHONPYCACHEPREFIX=.pycache python3 -m unittest discover -s tests
 env PYTHONPYCACHEPREFIX=.pycache python3 scripts/smoke_test.py
 ```
