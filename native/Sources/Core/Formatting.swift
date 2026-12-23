@@ -4,6 +4,16 @@ private let invalidFilenameCharacters = CharacterSet(charactersIn: "/:\\*?\"<>|"
 private let placeholderRegex = try! NSRegularExpression(pattern: "%([A-Za-z0-9_ .-]+)%")
 private let functionRegex = try! NSRegularExpression(pattern: "\\$(upper|lower|title|caps|num|replace|left|right|trim|if)\\(([^()]*)\\)")
 
+/// "1 file", "12 files".
+func fileCount(_ count: Int) -> String {
+    "\(count) \(count == 1 ? "file" : "files")"
+}
+
+/// "1 track", "12 tracks".
+func trackCountText(_ count: Int) -> String {
+    "\(count) \(count == 1 ? "track" : "tracks")"
+}
+
 func safeFilename(_ value: String) -> String {
     var output = ""
     for scalar in value.unicodeScalars {
@@ -39,6 +49,30 @@ func renderFormat(_ format: String, tags: [String: String], url: URL? = nil) -> 
     context["disctotal"] = disc.total
     context["year"] = String((context["date"] ?? "").prefix(4))
 
+    // Tag values are swapped for single marker characters until the end, so that commas, quotes and brackets in
+    // "Tyler, The Creator" or "Song (Live)" aren't mistaken for part of the pattern.
+    var hiddenValues: [String] = []
+    let firstMarker: UInt32 = 0xF0000
+
+    func hide(_ text: String) -> String {
+        guard !text.isEmpty, let marker = UnicodeScalar(firstMarker + UInt32(hiddenValues.count)) else { return text }
+        hiddenValues.append(text)
+        return String(marker)
+    }
+
+    func reveal(_ text: String) -> String {
+        var result = ""
+        for scalar in text.unicodeScalars {
+            let index = Int(scalar.value) - Int(firstMarker)
+            if hiddenValues.indices.contains(index) {
+                result += hiddenValues[index]
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
     func placeholders(_ input: String) -> String {
         var value = input
         let matches = placeholderRegex.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed()
@@ -46,7 +80,7 @@ func renderFormat(_ format: String, tags: [String: String], url: URL? = nil) -> 
             guard let range = Range(match.range(at: 0), in: value), let keyRange = Range(match.range(at: 1), in: value) else { continue }
             let raw = String(value[keyRange]).lowercased()
             let key = ["tracktotal", "disctotal", "year", "folder"].contains(raw) ? raw : normalizeKey(raw)
-            value.replaceSubrange(range, with: context[key] ?? "")
+            value.replaceSubrange(range, with: hide(context[key] ?? ""))
         }
         return value
     }
@@ -79,7 +113,7 @@ func renderFormat(_ format: String, tags: [String: String], url: URL? = nil) -> 
             guard let fullRange = Range(match.range(at: 0), in: value),
                   let funcRange = Range(match.range(at: 1), in: value),
                   let argRange = Range(match.range(at: 2), in: value) else { continue }
-            let args = splitArgs(String(value[argRange]))
+            let args = splitArgs(String(value[argRange])).map(reveal)
             let first = args.first ?? ""
             let replacement: String
             switch String(value[funcRange]) {
@@ -97,11 +131,11 @@ func renderFormat(_ format: String, tags: [String: String], url: URL? = nil) -> 
             case "if": replacement = first.isEmpty ? (args.count > 2 ? args[2] : "") : (args.count > 1 ? args[1] : "")
             default: replacement = ""
             }
-            value.replaceSubrange(fullRange, with: replacement)
+            value.replaceSubrange(fullRange, with: hide(replacement))
         }
         if value == before { break }
     }
-    return value
+    return reveal(value)
 }
 
 struct RenamePlan {
@@ -175,7 +209,7 @@ func tagsFromFilename(stem: String, pattern: String) -> [String: String] {
 }
 
 func csvEscape(_ value: String) -> String {
-    if value.contains(",") || value.contains("\"") || value.contains("\n") {
+    if value.contains(",") || value.contains("\"") || value.contains(where: \.isNewline) {
         return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
     return value

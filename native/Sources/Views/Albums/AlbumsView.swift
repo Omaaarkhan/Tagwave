@@ -14,6 +14,8 @@ struct AlbumsView: View {
             Group {
                 if let album = model.selectedAlbum {
                     AlbumPage(album: album)
+                } else if model.albums.isEmpty && !model.isBusy {
+                    NoMatchingFilesView(model: model)
                 } else {
                     ContentUnavailableView("Choose an Album", systemImage: "square.stack",
                                            description: Text("Albums are grouped by album title within each folder. Badges show how many problems each one has."))
@@ -28,6 +30,9 @@ struct AlbumsView: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if model.selectedAlbum == nil { model.selectedAlbumID = model.albums.first?.id }
+        }
+        .onChange(of: model.albums.map(\.id)) { _, ids in
+            if model.selectedAlbum == nil, let first = ids.first { model.selectedAlbumID = first }
         }
     }
 }
@@ -65,10 +70,11 @@ struct AlbumShelf: View {
     private let columns = [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 14, alignment: .top)]
 
     var body: some View {
+        let selectedID = model.selectedAlbum?.id
         ScrollView {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
                 ForEach(model.albums) { album in
-                    AlbumCard(album: album, issues: model.health(for: album).count, isSelected: model.selectedAlbumID == album.id)
+                    AlbumCard(album: album, issues: model.health(for: album).count, isSelected: selectedID == album.id)
                         .onTapGesture {
                             model.selectedAlbumID = album.id
                             model.selection = []
@@ -126,7 +132,7 @@ struct AlbumCard: View {
                 .font(.callout.weight(.semibold))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(album.artist.isEmpty ? "\(album.items.count) tracks" : album.artist)
+            Text(album.artist.isEmpty ? trackCountText(album.items.count) : album.artist)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -134,9 +140,13 @@ struct AlbumCard: View {
         .frame(width: 104)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(album.title)\(album.artist.isEmpty ? "" : " by \(album.artist)"), \(album.items.count) tracks, \(issues == 0 ? "no problems" : "\(issues) problems")")
+        .accessibilityLabel("\(album.title)\(album.artist.isEmpty ? "" : " by \(album.artist)"), \(trackCountText(album.items.count)), \(problems)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .help("\(album.title) — \(album.items.count) tracks, \(issues == 0 ? "no problems" : "\(issues) \(issues == 1 ? "problem" : "problems")")")
+        .help("\(album.title) — \(trackCountText(album.items.count)), \(problems)")
+    }
+
+    private var problems: String {
+        issues == 0 ? "no problems" : "\(issues) \(issues == 1 ? "problem" : "problems")"
     }
 }
 
@@ -221,9 +231,12 @@ struct AlbumPage: View {
         ArtworkThumbnail(item: album.coverItem, size: 156, cornerRadius: 8)
             .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
             .dropDestination(for: URL.self) { urls, _ in
-                guard let image = urls.first else { return false }
-                model.setArtwork(from: image, for: ids)
-                return true
+                if let image = LibraryModel.firstImage(in: urls) {
+                    model.setArtwork(from: image, for: ids)
+                } else {
+                    model.openDropped(urls)
+                }
+                return !urls.isEmpty
             }
             .contextMenu { ArtworkMenuItems(model: model, ids: ids) }
     }
@@ -330,18 +343,18 @@ struct AlbumTrackList: View {
             TableColumn("") { item in StatusGlyph(item: item) }
                 .width(14)
             TableColumn("#") { item in
-                EditableCell(item: item, field: "track.number", numeric: true)
+                EditableCell(model: model, item: item, field: "track.number", numeric: true)
             }
             .width(min: 26, ideal: multiDisc ? 44 : 32, max: 60)
             TableColumn("Title") { item in
-                EditableCell(item: item, field: "title", fallback: item.url.deletingPathExtension().lastPathComponent)
+                EditableCell(model: model, item: item, field: "title", fallback: item.url.deletingPathExtension().lastPathComponent)
             }
-            .width(min: 120, ideal: 220)
+            .width(min: 100, ideal: 170)
             TableColumn("Track artist") { item in
-                EditableCell(item: item, field: "artist")
+                EditableCell(model: model, item: item, field: "artist")
                     .opacity((item.tags["artist"] ?? "") == albumArtist ? 0.45 : 1)
             }
-            .width(min: 80, ideal: 130)
+            .width(min: 70, ideal: 110)
             TableColumn("Time") { item in
                 Text(item.technical["duration"] ?? "")
                     .monospacedDigit()
@@ -352,11 +365,11 @@ struct AlbumTrackList: View {
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .contextMenu(forSelectionType: UUID.self) { ids in
-            FileContextMenu(ids: Array(ids))
+            FileContextMenu(model: model, ids: Array(ids))
         } primaryAction: { ids in
-            if ids.count == 1, let id = ids.first {
-                model.editingCell = CellRef(id: id, field: NSApp.currentEvent?.type == .keyDown ? "title" : (model.hoveredField ?? "title"))
-            }
+            // A double-click on the Time column has nothing to edit.
+            let field = NSApp.currentEvent?.type == .keyDown ? "title" : model.hoveredField
+            if ids.count == 1, let id = ids.first, let field { model.editingCell = CellRef(id: id, field: field) }
         }
         .onKeyPress(.space) {
             guard model.editingCell == nil else { return .ignored }

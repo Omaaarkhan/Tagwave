@@ -13,23 +13,39 @@ final class LibraryModel {
         didSet { revision &+= 1 }
     }
     private(set) var revision = 0
-    /// Identity of the file table. Bumped when a load publishes rows, so SwiftUI builds the table
-    /// fresh instead of diff-inserting rows, which trips AppKit's row-height reentrancy warning.
+    /// Identity of the file table. Bumped when rows are added to it (a load, or a search or sidebar change
+    /// that shows more files), so SwiftUI builds the table fresh instead of diff-inserting rows, which
+    /// trips AppKit's row-height reentrancy warning.
     private(set) var tableGeneration = 0
 
     var sources: [LibrarySource] = []
     var selection: Set<UUID> = []
-    var sidebarSelection: SidebarItem? = .all
-    var search = ""
+    var sidebarSelection: SidebarItem? = .all {
+        didSet { if sidebarSelection != oldValue { visibleScopeChanged() } }
+    }
+    var search = "" {
+        didSet { if search != oldValue { visibleScopeChanged() } }
+    }
     var sortOrder: [FieldComparator] = [FieldComparator(field: "path")]
-    var viewMode: ViewMode = .files
+    var viewMode: ViewMode = .files {
+        didSet { if viewMode != oldValue { viewModeChanged() } }
+    }
     var showInspector = true
     var activeSheet: ActiveSheet?
     var alert: AlertInfo?
     var confirmation: PendingConfirmation?
     var quickLookURL: URL?
     var editingCell: CellRef?
-    var selectedAlbumID: String?
+    var pendingEdit: PendingEdit?
+    var selectedAlbumID: String? {
+        didSet {
+            guard let selectedAlbumID else { return }
+            selectedAlbumTrackIDs = albums.first { $0.id == selectedAlbumID }?.itemIDs ?? []
+        }
+    }
+    /// Tracks of the selected album. An album's ID comes from its title, so editing the title changes the ID;
+    /// these find the album again under its new one.
+    private var selectedAlbumTrackIDs: [UUID] = []
     /// The cover shown in the inspector's cover browser, which "Use Shown Cover for All" applies.
     var shownCoverSourceID: UUID?
     /// Custom field names added from the inspector during this session, shown even before they have a value.
@@ -37,10 +53,21 @@ final class LibraryModel {
 
     var log: [LogEntry] = []
     var statusMessage = ""
-    var isBusy = false
-    var progress: (done: Int, total: Int)?
+    /// Loads and file operations in progress. They can overlap, so they're counted.
+    private var activeJobs = 0
+    /// The subset of `activeJobs` that changes files on disk.
+    private var activeWrites = 0
+    var isBusy: Bool { activeJobs > 0 }
+    var isWriting: Bool { activeWrites > 0 }
+    /// Files read so far across every load in progress.
+    private(set) var progress: (done: Int, total: Int)?
 
     @ObservationIgnored weak var undoManager: UndoManager?
+    /// Files being read by a load, so opening the same folder twice can't list them twice.
+    @ObservationIgnored private var loadingURLs: Set<URL> = []
+    /// Sources being read. They stay in the sidebar even while none of their files are listed yet.
+    @ObservationIgnored private var loadingSources: [UUID] = []
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
     /// Column under the pointer, used to pick which cell a double-click edits.
     @ObservationIgnored var hoveredField: String?
 
@@ -74,6 +101,30 @@ final class LibraryModel {
 
     init() {}
 
+    // MARK: Jobs
+
+    func beginJob() { activeJobs += 1 }
+    func endJob() { activeJobs -= 1 }
+
+    /// Runs operations that change files one after another, in the order they were asked for. Each one rewrites
+    /// whole files, so two running at once on the same file would lose one of the changes.
+    func queueWrite(_ work: @escaping @MainActor () async -> Void) {
+        let previous = lastWrite
+        beginJob()
+        activeWrites += 1
+        lastWrite = Task {
+            await previous?.value
+            await work()
+            activeWrites -= 1
+            endJob()
+        }
+    }
+
+    /// Waits until every queued file operation has finished.
+    func finishWrites() async {
+        while isWriting { await lastWrite?.value }
+    }
+
     // MARK: Lookup
 
     func index(of id: UUID) -> Int? {
@@ -106,6 +157,30 @@ final class LibraryModel {
         visibleKey = key
         visibleCache = rows
         return rows
+    }
+
+    /// Called after the search or sidebar scope changes, while `visibleCache` still holds the rows on screen.
+    private func visibleScopeChanged() {
+        // Two folders can hold parts of the same album.
+        healthCache.removeAll()
+        guard viewMode == .files else {
+            selection.formIntersection(selectedAlbum?.itemIDs ?? [])
+            return
+        }
+        let shownCount = visibleCache.count
+        let rows = visibleItems
+        if rows.count > shownCount { tableGeneration &+= 1 }
+        // Files that are no longer listed shouldn't stay selected, or tools would change files you can't see.
+        if !selection.isEmpty { selection.formIntersection(rows.map(\.id)) }
+    }
+
+    /// Keeps the selection on something that's visible in the new view.
+    private func viewModeChanged() {
+        commitPendingEdit()
+        editingCell = nil
+        guard viewMode == .albums, !selection.isEmpty else { return }
+        if let album = albums.first(where: { !selection.isDisjoint(with: $0.itemIDs) }) { selectedAlbumID = album.id }
+        selection.formIntersection(selectedAlbum?.itemIDs ?? [])
     }
 
     private func scopedItems(for scope: SidebarItem?) -> [AudioItem] {
@@ -147,7 +222,13 @@ final class LibraryModel {
     var albums: [AlbumGroup] {
         let key = VisibleKey(revision: revision, search: search, sidebar: sidebarSelection, sort: [])
         if key == albumsKey { return albumsCache }
-        var groups = groupAlbums(scopedItems(for: sidebarSelection))
+        var groups: [AlbumGroup]
+        if case .filter(let filter) = sidebarSelection {
+            // Albums stay whole, or their health checks and fixes would treat the tracks that don't match as missing.
+            groups = groupAlbums(items).filter { $0.items.contains(where: filter.matches) }
+        } else {
+            groups = groupAlbums(scopedItems(for: sidebarSelection))
+        }
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !needle.isEmpty {
             groups = groups.filter { group in
@@ -162,7 +243,9 @@ final class LibraryModel {
 
     var selectedAlbum: AlbumGroup? {
         guard let id = selectedAlbumID else { return nil }
-        return albums.first { $0.id == id }
+        if let album = albums.first(where: { $0.id == id }) { return album }
+        guard let track = selectedAlbumTrackIDs.first else { return nil }
+        return albums.first { $0.itemIDs.contains(track) }
     }
 
     func health(for album: AlbumGroup) -> [HealthIssue] {
@@ -271,17 +354,21 @@ final class LibraryModel {
 
     func openFolder(_ url: URL) {
         let recursive = UserDefaults.standard.bool(forKey: Prefs.recursive)
-        load(scanAudioFiles(urls: [url], recursive: recursive), into: LibrarySource(name: url.lastPathComponent, kind: .folder, urls: [url]))
+        load(LibrarySource(name: url.lastPathComponent, kind: .folder, urls: [url])) {
+            scanAudioFiles(urls: [url], recursive: recursive)
+        }
     }
 
     func openFiles(_ urls: [URL]) {
         let files = scanAudioFiles(urls: urls, recursive: false)
-        let name = files.count == 1 ? files[0].lastPathComponent : "\(files.count) Files"
-        load(files, into: LibrarySource(name: name, kind: .files, urls: files))
+        let name = files.count == 1 ? files[0].lastPathComponent : files.isEmpty ? "what you opened" : "\(files.count) Files"
+        load(LibrarySource(name: name, kind: .files, urls: files)) { files }
     }
 
     func openPlaylist(_ url: URL) {
-        load(readPlaylist(url), into: LibrarySource(name: url.deletingPathExtension().lastPathComponent, kind: .playlist, urls: [url]))
+        load(LibrarySource(name: url.deletingPathExtension().lastPathComponent, kind: .playlist, urls: [url])) {
+            readPlaylist(url)
+        }
     }
 
     /// Handles URLs dropped on the window or passed to the app: folders, playlists and audio files.
@@ -301,53 +388,88 @@ final class LibraryModel {
         if !files.isEmpty { openFiles(files) }
     }
 
-    /// Reads files concurrently (bounded) and streams them into the list in batches.
-    func load(_ urls: [URL], into source: LibrarySource) {
-        let known = Set(items.map(\.url.standardizedFileURL))
-        let fresh = urls.filter { !known.contains($0.standardizedFileURL) }
-        guard !fresh.isEmpty else {
-            setStatus(urls.isEmpty ? "No supported audio files found in \(source.name)" : "\(source.name) is already open")
-            if urls.isEmpty { appendLog("No supported audio files found in \(source.name)") }
+    /// Finds a source's files with `scan`, off the main actor because a big folder takes a while, then reads them.
+    func load(_ source: LibrarySource, scan: @escaping @Sendable () -> [URL]) {
+        do {
+            _ = try MediaTools.find("ffprobe")
+        } catch {
+            showError(error, title: "\(appName) needs ffmpeg")
             return
         }
-        sources.append(source)
-        let sourceID = source.id
-        isBusy = true
-        progress = (0, fresh.count)
-        setStatus("Reading \(fresh.count) files…")
-        appendLog("Opening \(source.name) (\(fresh.count) files)")
-        let started = Date()
-
+        beginJob()
+        setStatus("Looking for audio files in \(source.name)…")
         Task {
-            var unreadable = 0
-            var pending: [AudioItem] = []
-            var shownFirst = false
-            for await batch in Self.readStream(fresh, sourceID: sourceID) {
-                unreadable += batch.filter(\.hasError).count
-                if let p = progress { progress = (p.done + batch.count, p.total) }
-                // Show the first batch right away; publish the rest in one go when reading finishes.
-                if shownFirst {
-                    pending.append(contentsOf: batch)
-                } else {
-                    shownFirst = true
-                    publish(batch)
-                }
-            }
-            publish(pending)
-            isBusy = false
-            progress = nil
-            let elapsed = Date().timeIntervalSince(started)
-            setStatus("Opened \(fresh.count) files from \(source.name) in \(String(format: "%.1f", elapsed)) s")
-            appendLog("Read \(fresh.count) files in \(String(format: "%.2f", elapsed)) s")
-            if unreadable > 0 {
-                appendLog("\(unreadable) files in \(source.name) couldn't be read", error: true)
-            }
+            let urls = await Self.runConcurrently([source.name], width: 1) { _ in scan() }.first ?? []
+            await read(urls, into: source)
+            endJob()
         }
     }
 
-    private func publish(_ batch: [AudioItem]) {
+    /// Reads files concurrently (bounded) and streams them into the list in batches.
+    private func read(_ urls: [URL], into newSource: LibrarySource) async {
+        guard !urls.isEmpty else {
+            let message = "No supported audio files found in \(newSource.name)"
+            setStatus(message)
+            appendLog(message)
+            alert = AlertInfo(title: "Nothing to open", message: "\(message).")
+            return
+        }
+        let known = Set(items.map(\.url.standardizedFileURL)).union(loadingURLs)
+        let fresh = urls.filter { !known.contains($0.standardizedFileURL) }
+        guard !fresh.isEmpty else {
+            setStatus("\(newSource.name) is already open")
+            return
+        }
+        // Opening a folder again adds its new files to the entry it already has in the sidebar.
+        let source = sources.first { $0.kind == newSource.kind && $0.urls == newSource.urls } ?? newSource
+        if !sources.contains(source) { sources.append(source) }
+        let sourceID = source.id
+        loadingSources.append(sourceID)
+        let loading = Set(fresh.map(\.standardizedFileURL))
+        loadingURLs.formUnion(loading)
+        progress = (progress?.done ?? 0, (progress?.total ?? 0) + fresh.count)
+        appendLog("Opening \(source.name) (\(fileCount(fresh.count)))")
+        let started = Date()
+
+        var unreadable = 0
+        var pending: [AudioItem] = []
+        var shownFirst = false
+        for await batch in Self.readStream(fresh, sourceID: sourceID) {
+            // Removing a folder from the sidebar also stops reading it.
+            guard sources.contains(source) else { break }
+            unreadable += batch.filter(\.hasError).count
+            if let p = progress { progress = (p.done + batch.count, p.total) }
+            // Show the first batch right away; publish the rest in one go when reading finishes.
+            if shownFirst {
+                pending.append(contentsOf: batch)
+            } else {
+                shownFirst = true
+                publish(batch)
+            }
+        }
+        let wasRemoved = !sources.contains(source)
+        if !wasRemoved { publish(pending) }
+        loadingURLs.subtract(loading)
+        if let position = loadingSources.firstIndex(of: sourceID) { loadingSources.remove(at: position) }
+        if loadingURLs.isEmpty { progress = nil }
+        guard !wasRemoved else {
+            setStatus("Stopped opening \(source.name)")
+            return
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        let problem = unreadable > 0 ? ", \(unreadable) couldn't be read" : ""
+        setStatus("Opened \(fileCount(fresh.count)) from \(source.name) in \(String(format: "%.1f", elapsed)) s\(problem)")
+        appendLog("Read \(fileCount(fresh.count)) in \(String(format: "%.2f", elapsed)) s")
+        if unreadable > 0 {
+            appendLog("\(fileCount(unreadable)) in \(source.name) couldn't be read", error: true)
+        }
+    }
+
+    /// Adds rows to the list as one table rebuild.
+    func publish(_ batch: [AudioItem]) {
         guard !batch.isEmpty else { return }
-        tableGeneration &+= 1
+        // Rebuilding would throw away what's being typed into a cell.
+        if editingCell == nil { tableGeneration &+= 1 }
         items.append(contentsOf: batch)
     }
 
@@ -418,21 +540,33 @@ final class LibraryModel {
 
     // MARK: List management
 
-    func removeFromList(_ ids: Set<UUID>) {
-        guard !ids.isEmpty else { return }
+    /// Removes files from the list, asking first when that would throw away unsaved changes.
+    /// With `source`, its sidebar entry goes too.
+    func confirmRemoveFromList(_ ids: Set<UUID>, source: UUID? = nil) {
+        let unsaved = items(ids).filter(\.isDirty).count
+        guard unsaved > 0 else {
+            removeFromList(ids, source: source)
+            return
+        }
+        confirmation = PendingConfirmation(
+            title: "Remove \(fileCount(ids.count)) from the list?",
+            message: "\(fileCount(unsaved)) \(unsaved == 1 ? "has" : "have") unsaved changes, which will be lost. The files themselves stay on disk.",
+            actionTitle: "Remove"
+        ) { [weak self] in self?.removeFromList(ids, source: source) }
+    }
+
+    private func removeFromList(_ ids: Set<UUID>, source: UUID?) {
         let removedDirty = items.filter { ids.contains($0.id) && $0.isDirty }.count
         items.removeAll { ids.contains($0.id) }
         selection.subtract(ids)
-        let remainingSources = Set(items.compactMap(\.sourceID))
-        sources.removeAll { !remainingSources.contains($0.id) }
-        if case .source(let id) = sidebarSelection, !remainingSources.contains(id) { sidebarSelection = .all }
-        undoManager?.removeAllActions(withTarget: self)
-        appendLog("Removed \(ids.count) files from the list" + (removedDirty > 0 ? " (\(removedDirty) had unsaved changes)" : ""))
+        let usedSources = Set(items.compactMap(\.sourceID)).union(loadingSources)
+        sources.removeAll { $0.id == source || !usedSources.contains($0.id) }
+        if case .source(let id) = sidebarSelection, !sources.contains(where: { $0.id == id }) { sidebarSelection = .all }
+        appendLog("Removed \(fileCount(ids.count)) from the list" + (removedDirty > 0 ? " (\(removedDirty) had unsaved changes)" : ""))
     }
 
     func removeSource(_ id: UUID) {
-        removeFromList(Set(items.filter { $0.sourceID == id }.map(\.id)))
-        sources.removeAll { $0.id == id }
+        confirmRemoveFromList(Set(items.filter { $0.sourceID == id }.map(\.id)), source: id)
     }
 
     func selectAll() {
@@ -471,7 +605,8 @@ final class LibraryModel {
                 ? joinNumberPair(number: value, total: pair.total)
                 : joinNumberPair(number: pair.number, total: value)
         default:
-            tags[field] = value
+            // An empty custom field is the same as not having it.
+            if value.isEmpty && !commonFields.contains(field) { tags.removeValue(forKey: field) } else { tags[field] = value }
         }
     }
 
@@ -503,6 +638,29 @@ final class LibraryModel {
         let label = displayName(field.components(separatedBy: ".").first ?? field)
         mutateTags("Edit \(label)", ids: ids) { tags, _ in
             Self.write(field, value: value, into: &tags)
+        }
+    }
+
+    /// Whether setting a field would change any of the files. Clearing "Multiple values" by leaving the
+    /// field empty doesn't count; that has its own command.
+    func wouldChange(_ field: String, to value: String, ids: [UUID]) -> Bool {
+        let current = fieldValue(field, ids: ids)
+        if current.isMixed { return !value.isEmpty }
+        return current.text != value
+    }
+
+    /// Keeps track of what's being typed into a focused tag field.
+    func noteTyping(_ value: String, field: String, ids: [UUID]) {
+        let edit = PendingEdit(field: field, value: value, ids: ids)
+        pendingEdit = wouldChange(field, to: value, ids: ids) ? edit : nil
+    }
+
+    /// Stages text from a field that still has focus.
+    func commitPendingEdit() {
+        guard let edit = pendingEdit else { return }
+        pendingEdit = nil
+        if wouldChange(edit.field, to: edit.value, ids: edit.ids) {
+            setField(edit.field, value: edit.value, ids: edit.ids)
         }
     }
 
@@ -548,33 +706,42 @@ final class LibraryModel {
 
     // MARK: Saving
 
+    /// True when there's something for Save to do, including text in a field that still has focus.
+    var hasUnsavedChanges: Bool { dirtyCount > 0 || pendingEdit != nil }
+
     func saveAll() {
+        commitPendingEdit()
         save(items.filter(\.isDirty).map(\.id))
     }
 
     func saveSelected() {
+        commitPendingEdit()
         save(selectedItems.filter(\.isDirty).map(\.id))
     }
 
     /// Writes tags with ffmpeg and re-reads the files, all off the main actor.
     func save(_ ids: [UUID]) {
-        let targets = items(ids).filter(\.isDirty)
-        guard !targets.isEmpty else {
+        guard items(ids).contains(where: \.isDirty) else {
             setStatus("Nothing to save")
             return
         }
-        isBusy = true
-        setStatus("Saving \(targets.count) files…")
-        Task {
+        queueWrite { [self] in
+            let targets = items(ids).filter(\.isDirty)
+            guard !targets.isEmpty else { return }
+            setStatus("Saving \(fileCount(targets.count))…")
             let results = await Self.runConcurrently(targets, width: 4) { item -> (UUID, String?, AudioItem?) in
+                let kind = item.url.pathExtension.uppercased()
                 do {
-                    try MediaTools.save(item)
-                    return (item.id, nil, MediaTools.read(item.url, id: item.id, sourceID: item.sourceID))
+                    let dropped = try MediaTools.save(item)
+                    let fields = dropped.map(displayName).joined(separator: ", ")
+                    let problem = dropped.isEmpty ? nil : "\(kind) files can't store \(fields)"
+                    return (item.id, problem, MediaTools.read(item.url, id: item.id, sourceID: item.sourceID))
                 } catch {
                     return (item.id, error.localizedDescription, nil)
                 }
             }
             var failures: [String] = []
+            var incomplete: [String] = []
             var saved = 0
             for (id, error, fresh) in results {
                 guard let i = index(of: id) else { continue }
@@ -586,15 +753,15 @@ final class LibraryModel {
                     items[i].absorb(fresh)
                     if editedMeanwhile { items[i].tags = pending }
                     saved += 1
+                    if let error { incomplete.append("\(items[i].url.lastPathComponent): \(error)") }
                 } else if let error {
-                    items[i].error = error
+                    // The file itself is still readable and its changes are still unsaved, so it isn't marked unreadable.
                     failures.append("\(items[i].url.lastPathComponent): \(error)")
                 }
             }
-            isBusy = false
-            setStatus("Saved \(saved) \(saved == 1 ? "file" : "files")" + (failures.isEmpty ? "" : ", \(failures.count) failed"))
-            appendLog("Saved \(saved) files")
-            report("Some files couldn't be saved", failures: failures)
+            setStatus("Saved \(fileCount(saved))" + (failures.isEmpty ? "" : ", \(failures.count) failed"))
+            appendLog("Saved \(fileCount(saved))")
+            report(failures.isEmpty ? "Some fields weren't saved" : "Some files couldn't be saved", failures: failures + incomplete)
         }
     }
 
@@ -616,11 +783,10 @@ final class LibraryModel {
     /// Runs a per-file disk operation off the main actor, then refreshes the affected items.
     func runFileOperation(_ title: String, ids: [UUID], width: Int = 4, refresh: Bool = true,
                           _ operation: @escaping @Sendable (AudioItem) throws -> Void) {
-        let targets = items(ids)
-        guard !targets.isEmpty else { return }
-        isBusy = true
-        setStatus("\(title)…")
-        Task {
+        guard !ids.isEmpty else { return }
+        queueWrite { [self] in
+            let targets = items(ids)
+            setStatus("\(title)…")
             let results = await Self.runConcurrently(targets, width: width) { item -> (UUID, String?) in
                 do {
                     try operation(item)
@@ -631,9 +797,8 @@ final class LibraryModel {
             }
             let succeeded = results.filter { $0.1 == nil }.map(\.0)
             if refresh { await refreshFromDisk(succeeded) }
-            isBusy = false
-            setStatus("\(title): \(succeeded.count) of \(targets.count) files")
-            appendLog("\(title) on \(succeeded.count) files")
+            setStatus("\(title): \(succeeded.count) of \(fileCount(targets.count))")
+            appendLog("\(title) on \(fileCount(succeeded.count))")
             report("\(title) failed for some files", failures: results.compactMap(\.1))
         }
     }

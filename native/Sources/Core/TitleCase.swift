@@ -82,7 +82,8 @@ private func capitalizeWord(_ word: String) -> String {
     var segment = ""
     for char in word {
         if char.isLetter || char.isNumber {
-            result.append(capitalizeNext && char.isLetter ? Character(String(char).uppercased()) : char)
+            // Some letters, such as "ß" and "ﬁ", become two when capitalised.
+            result += capitalizeNext && char.isLetter ? String(char).capitalized : String(char)
             capitalizeNext = false
             segment.append(char)
         } else if char == "'" || char == "’" {

@@ -65,7 +65,10 @@ extension LibraryModel {
 
     /// Opens the album in the Albums view.
     func showAlbum(containing id: UUID) {
+        // Album search doesn't look at file names or genres, so a search that found the file can hide its album.
+        if !albums.contains(where: { $0.itemIDs.contains(id) }) { search = "" }
         guard let album = albums.first(where: { $0.itemIDs.contains(id) }) else { return }
+        selection = [id]
         viewMode = .albums
         selectedAlbumID = album.id
     }

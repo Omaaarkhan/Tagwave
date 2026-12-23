@@ -39,6 +39,25 @@ enum SmartFilter: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// Shown when no file matches the filter.
+    var emptyTitle: String {
+        switch self {
+        case .unsaved: return "No Unsaved Changes"
+        case .missingArtwork: return "Nothing Is Missing Artwork"
+        case .noTrackNumber: return "Every File Has a Track Number"
+        case .unreadable: return "Every File Could Be Read"
+        }
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .unsaved: return "Files you edit are listed here until you save them."
+        case .missingArtwork: return "Files without embedded artwork are listed here."
+        case .noTrackNumber: return "Files without a track number are listed here."
+        case .unreadable: return "Files that ffmpeg couldn't read are listed here."
+        }
+    }
+
     func matches(_ item: AudioItem) -> Bool {
         switch self {
         case .unsaved: return item.isDirty
@@ -72,6 +91,13 @@ struct LogEntry: Identifiable {
 struct CellRef: Equatable {
     var id: UUID
     var field: String
+}
+
+/// Text typed into a tag field that still has focus, so it isn't staged yet. Saving and quitting stage it first.
+struct PendingEdit: Equatable {
+    var field: String
+    var value: String
+    var ids: [UUID]
 }
 
 struct AlertInfo: Identifiable {
@@ -130,7 +156,7 @@ struct FieldComparator: SortComparator, Hashable, Codable {
         self.order = order
     }
 
-    private static let numericFields: Set<String> = ["track", "track.number", "disc", "disc.number", "bpm", "duration", "date"]
+    private static let numericFields: Set<String> = ["track", "track.number", "disc", "disc.number", "bpm", "duration", "date", "file_size"]
 
     func compare(_ a: AudioItem, _ b: AudioItem) -> ComparisonResult {
         var result: ComparisonResult
@@ -156,8 +182,11 @@ struct FieldComparator: SortComparator, Hashable, Codable {
 
     private func numericValue(_ item: AudioItem) -> Int {
         switch field {
-        case "track", "track.number": return (item.discNumber ?? 1) * 10_000 + (item.trackNumber ?? 9_999)
+        case "track", "track.number":
+            // Capped, because some files have a date or an ID in these.
+            return min(item.discNumber ?? 1, 99_999) * 10_000 + min(item.trackNumber ?? 9_999, 9_999)
         case "disc", "disc.number": return item.discNumber ?? Int.max
+        case "file_size": return Int(item.technical["file_bytes"] ?? "") ?? Int.max
         case "duration": return Int(item.technical["duration_seconds"] ?? "") ?? Int.max
         default: return leadingInt(item.value(field)) ?? Int.max
         }

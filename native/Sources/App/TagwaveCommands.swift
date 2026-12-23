@@ -7,6 +7,13 @@ struct TagwaveCommands: Commands {
     private var hasSelection: Bool { !model.selection.isEmpty }
     private var selectionHasArtwork: Bool { model.selectedItems.contains { $0.hasCover } }
 
+    /// Asks the toolbar directly: SwiftUI's own switch does nothing while the field already has text in it.
+    private func focusSearchField() {
+        for item in NSApp.mainWindow?.toolbar?.items ?? [] {
+            if let searchItem = item as? NSSearchToolbarItem { searchItem.beginSearchInteraction() }
+        }
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open Folder…") { model.openFolderPanel() }
@@ -17,12 +24,12 @@ struct TagwaveCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button(model.dirtyCount > 0 ? "Save \(model.dirtyCount) Changed Files" : "Save") { model.saveAll() }
+            Button(model.dirtyCount > 0 ? "Save \(model.dirtyCount) Changed \(model.dirtyCount == 1 ? "File" : "Files")" : "Save") { model.saveAll() }
                 .keyboardShortcut("s")
-                .disabled(model.dirtyCount == 0 || model.isBusy)
+                .disabled(!model.hasUnsavedChanges || model.isWriting)
             Button("Save Selected Files") { model.saveSelected() }
                 .keyboardShortcut("s", modifiers: [.command, .option])
-                .disabled(!model.selectedItems.contains { $0.isDirty } || model.isBusy)
+                .disabled(!(model.pendingEdit != nil || model.selectedItems.contains { $0.isDirty }) || model.isWriting)
             Divider()
             Menu("Export List") {
                 Button("CSV…") { model.export(kind: "csv") }
@@ -32,6 +39,9 @@ struct TagwaveCommands: Commands {
             .disabled(!hasFiles)
             Button("Create Playlist…") { model.generatePlaylist() }
                 .disabled(!hasFiles)
+            Divider()
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w")
         }
 
         CommandGroup(after: .pasteboard) {
@@ -41,19 +51,18 @@ struct TagwaveCommands: Commands {
             Button("Invert Selection") { model.invertSelection() }
                 .keyboardShortcut("a", modifiers: [.command, .option])
                 .disabled(!hasFiles)
-            Button("Remove from List") { model.removeFromList(model.selection) }
+            Button("Remove from List") { model.confirmRemoveFromList(model.selection) }
                 .disabled(!hasSelection)
+            Divider()
+            Button("Find") { focusSearchField() }
+                .keyboardShortcut("f")
+                .disabled(!hasFiles)
         }
 
         CommandGroup(after: .sidebar) {
-            Picker("View", selection: Binding(get: { model.viewMode }, set: { model.viewMode = $0 })) {
-                Text("Files").tag(ViewMode.files)
-                Text("Albums").tag(ViewMode.albums)
-            }
-            .pickerStyle(.inline)
-            Button("as Files") { model.viewMode = .files }
+            Toggle("as Files", isOn: Binding(get: { model.viewMode == .files }, set: { _ in model.viewMode = .files }))
                 .keyboardShortcut("1")
-            Button("as Albums") { model.viewMode = .albums }
+            Toggle("as Albums", isOn: Binding(get: { model.viewMode == .albums }, set: { _ in model.viewMode = .albums }))
                 .keyboardShortcut("2")
             Divider()
             Button(model.showInspector ? "Hide Inspector" : "Show Inspector") { model.showInspector.toggle() }
@@ -134,6 +143,7 @@ private struct OpenActivityButton: View {
     var body: some View {
         let _ = (AppDelegate.openWindow = openWindow)
         Button("Activity") { openWindow(id: "activity") }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
     }
 }
 

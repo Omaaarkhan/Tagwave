@@ -8,7 +8,8 @@ struct FindArtworkSheet: View {
     let ids: [UUID]
     @Environment(LibraryModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
+    /// Starts at the size from Settings. Changing it here only filters these results.
+    @State private var minimumSize = UserDefaults.standard.integer(forKey: Prefs.artworkMinimumSize)
     @AppStorage(Prefs.artworkResizeSize) private var resizeSize = SpotifyArtwork.recommendedSide
     @State private var finder: ArtworkFinder
     @State private var exactOnly = false
@@ -97,7 +98,9 @@ struct FindArtworkSheet: View {
         Task {
             do {
                 let data = try await finder.preparedArtwork(for: candidate)
-                model.writeCovers(Dictionary(uniqueKeysWithValues: ids.map { ($0, Optional(data)) }), actionName: "Set Artwork")
+                var changes: [UUID: ArtworkChange] = [:]
+                for id in ids { changes[id] = .front(data) }
+                model.writeCovers(changes, actionName: "Set Artwork")
                 dismiss()
             } catch {
                 applyError = error.localizedDescription
@@ -114,7 +117,7 @@ struct FindArtworkSheet: View {
 struct BatchArtworkSheet: View {
     @Environment(LibraryModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Prefs.artworkMinimumSize) private var minimumSize = 1000
+    @State private var minimumSize = UserDefaults.standard.integer(forKey: Prefs.artworkMinimumSize)
     @AppStorage(Prefs.artworkResizeSize) private var resizeSize = SpotifyArtwork.recommendedSide
     @State private var jobs: [BatchArtworkJob] = []
     @State private var selectedJob: String?
@@ -128,8 +131,7 @@ struct BatchArtworkSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Find Artwork for Albums").font(.headline)
-                Text(jobs.isEmpty ? "Every album has artwork of at least \(minimumSize) px."
-                     : "\(jobs.count) albums are missing artwork or have artwork under \(minimumSize) px. Clear matches are picked for you; review the rest.")
+                Text(summary)
                     .font(.callout).foregroundStyle(.secondary)
             }
             .padding([.horizontal, .top], 18)
@@ -149,6 +151,7 @@ struct BatchArtworkSheet: View {
                 if let job = jobs.first(where: { $0.id == selectedJob }) {
                     VStack(spacing: 0) {
                         ArtworkQueryBar(finder: job.finder)
+                            .id(job.id)
                             .padding(10)
                         Divider()
                         ArtworkGrid(finder: job.finder,
@@ -171,7 +174,7 @@ struct BatchArtworkSheet: View {
                 Spacer()
                 if running {
                     ProgressView().controlSize(.small)
-                    Text("Searching \(jobs.filter { $0.status == .done }.count + 1) of \(jobs.count)…")
+                    Text("Searching \(min(jobs.filter { $0.status == .done }.count + 1, jobs.count)) of \(jobs.count)…")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
@@ -204,11 +207,24 @@ struct BatchArtworkSheet: View {
         }
     }
 
+    /// Goes by the size in Settings, which decided what's listed, and not by the filter below the results.
+    private var summary: String {
+        let size = UserDefaults.standard.integer(forKey: Prefs.artworkMinimumSize)
+        if jobs.isEmpty { return size > 0 ? "Every album has artwork of at least \(size) px." : "Every album has artwork." }
+        let small = size > 0 ? " or \(jobs.count == 1 ? "has" : "have") artwork under \(size) px" : ""
+        return "\(jobs.count) \(jobs.count == 1 ? "album is" : "albums are") missing artwork\(small). Clear matches are picked for you; review the rest."
+    }
+
     /// One album at a time, so the services' rate limits aren't hit all at once.
     private func runSearches() async {
         running = true
         for index in jobs.indices {
             guard !Task.isCancelled else { break }
+            // Leave an album alone when its artwork was already chosen by hand.
+            guard jobs[index].finder.selected == nil else {
+                jobs[index].status = .done
+                continue
+            }
             jobs[index].status = .searching
             let finder = jobs[index].finder
             await finder.search()
@@ -229,13 +245,13 @@ struct BatchArtworkSheet: View {
         applying = true
         applyNote = ""
         Task {
-            var changes: [UUID: Data?] = [:]
+            var changes: [UUID: ArtworkChange] = [:]
             var failed: [String] = []
             for job in chosen {
                 guard let candidate = job.finder.selected else { continue }
                 do {
                     let data = try await job.finder.preparedArtwork(for: candidate)
-                    for id in job.album.itemIDs { changes[id] = data }
+                    for id in job.album.itemIDs { changes[id] = .front(data) }
                 } catch {
                     failed.append(job.album.title)
                 }
@@ -315,13 +331,20 @@ private struct BatchJobRow: View {
 
 private struct ArtworkQueryBar: View {
     let finder: ArtworkFinder
+    /// Decided once, or emptying the Album field to type another would turn it into the Title field.
+    @State private var searchesByTitle: Bool
+
+    init(finder: ArtworkFinder) {
+        self.finder = finder
+        _searchesByTitle = State(initialValue: finder.query.isTrackSearch)
+    }
 
     var body: some View {
         @Bindable var finder = finder
         HStack(spacing: 8) {
             TextField("Artist", text: $finder.query.artist)
                 .frame(minWidth: 140)
-            if finder.query.album.isEmpty && !finder.query.title.isEmpty {
+            if searchesByTitle {
                 TextField("Title", text: $finder.query.title)
                     .frame(minWidth: 180)
             } else {
@@ -384,7 +407,7 @@ private struct ArtworkGrid: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                     ForEach(candidates) { candidate in
                         ArtworkTile(candidate: candidate, image: finder.thumbnails[candidate.id],
-                                    isSelected: finder.selectedID == candidate.id)
+                                    isLoading: finder.isSearching, isSelected: finder.selectedID == candidate.id)
                             .onTapGesture { finder.selectedID = candidate.id }
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(candidate.album) by \(candidate.artist), \(candidate.sizeText), \(candidate.source.rawValue), \(candidate.confidenceText) match")
@@ -401,6 +424,7 @@ private struct ArtworkGrid: View {
 private struct ArtworkTile: View {
     let candidate: ArtworkCandidate
     let image: NSImage?
+    let isLoading: Bool
     let isSelected: Bool
 
     var body: some View {
@@ -409,8 +433,10 @@ private struct ArtworkTile: View {
                 RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.6))
                 if let image {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                } else {
+                } else if isLoading {
                     ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
                 }
             }
             .aspectRatio(1, contentMode: .fit)

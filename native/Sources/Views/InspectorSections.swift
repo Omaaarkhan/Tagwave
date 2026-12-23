@@ -185,9 +185,7 @@ private struct ArtworkDropTarget: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dropDestination(for: URL.self) { urls, _ in
-                guard let image = urls.first(where: { url in
-                    LibraryModel.imageTypes.contains { UTType(filenameExtension: url.pathExtension)?.conforms(to: $0) ?? false }
-                }) else { return false }
+                guard let image = LibraryModel.firstImage(in: urls) else { return false }
                 model.setArtwork(from: image, for: ids)
                 return true
             } isTargeted: { targeted = $0 }
@@ -226,14 +224,17 @@ struct ArtworkInspector: View {
                 cover(front)
                 caption(coverCaption(front, bytes: groups.first?.bytes))
                 SpotifySizeWarning(item: front)
-                if items.count > 1 {
+                if items.count > 1 && groups.count == 1 && groups[0].count == items.count {
                     caption("Same cover on all \(items.count) files")
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .task(id: withArt.map { "\($0.id)-\($0.artworkRevision)" }.joined()) {
-            groups = await coverGroups(for: withArt)
+            // Don't keep offering the previous selection's covers while this one's are read.
+            groups = []
+            let found = await coverGroups(for: withArt)
+            if !Task.isCancelled { groups = found }
         }
     }
 
@@ -412,7 +413,11 @@ struct CoverBrowser: View {
     private var positionText: String {
         if let group = shownGroup {
             let size = group.representative.technical["cover_info"].map { " · \($0)" } ?? ""
-            return "Cover \(index + 1) of \(groups.count) · used by \(group.count) \(group.count == 1 ? "file" : "files")\(size)"
+            // Only so many files are compared. See `coverGroups`.
+            let compared = groups.reduce(0) { $0 + $1.count }
+            let isPartial = compared < ids.count - missingIDs.count
+            let usage = isPartial ? "\(group.count) of the first \(fileCount(compared))" : fileCount(group.count)
+            return "Cover \(index + 1) of \(groups.count) · used by \(usage)\(size)"
         }
         return "No artwork · \(missingIDs.count) \(missingIDs.count == 1 ? "file" : "files")"
     }

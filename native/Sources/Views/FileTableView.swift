@@ -15,31 +15,31 @@ struct FileTableView: View {
             .disabledCustomizationBehavior(.all)
 
             TableColumn("#", sortUsing: FieldComparator(field: "track")) { item in
-                EditableCell(item: item, field: "track.number", numeric: true)
+                EditableCell(model: model, item: item, field: "track.number", numeric: true)
             }
             .width(min: 26, ideal: 34, max: 60)
             .customizationID("track")
 
             TableColumn("Title", sortUsing: FieldComparator(field: "title")) { item in
-                EditableCell(item: item, field: "title", fallback: item.url.deletingPathExtension().lastPathComponent)
+                EditableCell(model: model, item: item, field: "title", fallback: item.url.deletingPathExtension().lastPathComponent)
             }
             .width(min: 120, ideal: 260)
             .customizationID("title")
 
             TableColumn("Artist", sortUsing: FieldComparator(field: "artist")) { item in
-                EditableCell(item: item, field: "artist")
+                EditableCell(model: model, item: item, field: "artist")
             }
             .width(min: 80, ideal: 160)
             .customizationID("artist")
 
             TableColumn("Album", sortUsing: FieldComparator(field: "album")) { item in
-                EditableCell(item: item, field: "album")
+                EditableCell(model: model, item: item, field: "album")
             }
             .width(min: 80, ideal: 170)
             .customizationID("album")
 
             TableColumn("Year", sortUsing: FieldComparator(field: "date")) { item in
-                EditableCell(item: item, field: "date", numeric: true)
+                EditableCell(model: model, item: item, field: "date", numeric: true)
             }
             .width(min: 36, ideal: 48, max: 90)
             .customizationID("date")
@@ -79,7 +79,7 @@ struct FileTableView: View {
         }
         .id(model.tableGeneration)
         .contextMenu(forSelectionType: UUID.self) { ids in
-            FileContextMenu(ids: Array(ids))
+            FileContextMenu(model: model, ids: Array(ids))
         } primaryAction: { ids in
             beginEditing(ids)
         }
@@ -89,7 +89,10 @@ struct FileTableView: View {
             return .handled
         }
         .onDeleteCommand {
-            model.removeFromList(model.selection)
+            model.confirmRemoveFromList(model.selection)
+        }
+        .overlay {
+            if model.visibleItems.isEmpty && !model.isBusy { NoMatchingFilesView(model: model) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             StatusBar()
@@ -98,7 +101,7 @@ struct FileTableView: View {
 
     private func tagColumn(_ title: String, _ field: String) -> some TableColumnContent<AudioItem, FieldComparator> {
         TableColumn(title, sortUsing: FieldComparator(field: field)) { item in
-            EditableCell(item: item, field: field)
+            EditableCell(model: model, item: item, field: field)
         }
         .width(min: 40, ideal: 120)
         .customizationID(field)
@@ -126,8 +129,31 @@ struct FileTableView: View {
             return
         }
         let fromKeyboard = NSApp.currentEvent?.type == .keyDown
-        let field = fromKeyboard ? "title" : (model.hoveredField ?? "title")
+        // A double-click on a read-only column has nothing to edit.
+        guard let field = fromKeyboard ? "title" : model.hoveredField else { return }
         model.editingCell = CellRef(id: id, field: field)
+    }
+}
+
+/// Shown over the empty table when the search or the sidebar filter hides every file.
+struct NoMatchingFilesView: View {
+    let model: LibraryModel
+
+    var body: some View {
+        if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ContentUnavailableView {
+                Label("No Results for “\(model.search)”", systemImage: "magnifyingglass")
+            } description: {
+                Text(model.sidebarSelection == .all ? "Check the spelling or try a new search." : "Only \(model.windowTitle) was searched.")
+            } actions: {
+                Button("Clear Search") { model.search = "" }
+                if model.sidebarSelection != .all {
+                    Button("Search All Files") { model.sidebarSelection = .all }
+                }
+            }
+        } else if case .filter(let filter) = model.sidebarSelection {
+            ContentUnavailableView(filter.emptyTitle, systemImage: "checkmark.circle", description: Text(filter.emptyMessage))
+        }
     }
 }
 
@@ -155,13 +181,17 @@ struct StatusGlyph: View {
 }
 
 /// A table cell that shows text and turns into a text field when the model says it's being edited.
+///
+/// The model is passed in rather than read from the environment: when rows leave a `Table` (typing in the
+/// search field, for example), SwiftUI can update the outgoing cells once more without the environment,
+/// and a missing `@Environment` object is a fatal error.
 struct EditableCell: View {
+    let model: LibraryModel
     let item: AudioItem
     let field: String
     var numeric = false
     var fallback: String?
 
-    @Environment(LibraryModel.self) private var model
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -181,9 +211,17 @@ struct EditableCell: View {
                         DispatchQueue.main.async { focused = true }
                     }
                     .onSubmit(commit)
-                    .onExitCommand { model.editingCell = nil }
+                    // Clicking another row can take the field away before it reports losing focus.
+                    .onDisappear(perform: commit)
+                    .onExitCommand {
+                        model.pendingEdit = nil
+                        model.editingCell = nil
+                    }
                     .onChange(of: focused) { _, isFocused in
                         if !isFocused { commit() }
+                    }
+                    .onChange(of: draft) { _, text in
+                        model.noteTyping(text, field: field, ids: [item.id])
                     }
             } else if value.isEmpty, let fallback {
                 Text(fallback)
@@ -199,13 +237,18 @@ struct EditableCell: View {
         .frame(maxWidth: .infinity, alignment: numeric && !isEditing ? .trailing : .leading)
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { model.hoveredField = field }
+            if inside {
+                model.hoveredField = field
+            } else if model.hoveredField == field {
+                model.hoveredField = nil
+            }
         }
     }
 
     private func commit() {
         guard isEditing else { return }
         model.editingCell = nil
+        model.pendingEdit = nil
         if draft != LibraryModel.read(field, from: item.tags) {
             model.setField(field, value: draft, ids: [item.id])
         }
@@ -213,11 +256,24 @@ struct EditableCell: View {
 }
 
 struct FileContextMenu: View {
+    let model: LibraryModel
     let ids: [UUID]
-    @Environment(LibraryModel.self) private var model
 
     var body: some View {
         let targets = ids.isEmpty ? model.selectedIDs : ids
+        if !targets.isEmpty {
+            fileActions(targets)
+            Divider()
+        }
+        Button("Select All Files") { model.selectAll() }
+        Button("Invert Selection") { model.invertSelection() }
+        if !targets.isEmpty {
+            Button("Remove from List") { model.confirmRemoveFromList(Set(targets)) }
+        }
+    }
+
+    @ViewBuilder
+    private func fileActions(_ targets: [UUID]) -> some View {
         Button("Save") { model.save(targets) }
             .disabled(!model.items(targets).contains { $0.isDirty })
         Divider()
@@ -239,9 +295,5 @@ struct FileContextMenu: View {
                 Button(format.rawValue) { model.confirmConvert(targets, to: format) }
             }
         }
-        Divider()
-        Button("Select All Files") { model.selectAll() }
-        Button("Invert Selection") { model.invertSelection() }
-        Button("Remove from List") { model.removeFromList(Set(targets)) }
     }
 }

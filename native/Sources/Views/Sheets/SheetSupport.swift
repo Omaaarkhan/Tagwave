@@ -114,8 +114,7 @@ struct FieldPicker: View {
     }
 }
 
-struct ChangeRow: Identifiable {
-    let id = UUID()
+struct ChangeRow {
     var file: String
     var field: String
     var old: String
@@ -125,6 +124,12 @@ struct ChangeRow: Identifiable {
 
 /// Before/after preview table used by the tag tool sheets.
 struct ChangePreview: View {
+    /// Rows numbered by position, so the table keeps its scroll position when the preview is worked out again.
+    private struct NumberedRow: Identifiable {
+        let id: Int
+        let change: ChangeRow
+    }
+
     let rows: [ChangeRow]
     var showField = true
     var emptyText = "Nothing would change."
@@ -136,17 +141,17 @@ struct ChangePreview: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                Table(rows) {
-                    TableColumn("File") { Text($0.file).lineLimit(1).truncationMode(.middle) }
+                Table(rows.enumerated().map { NumberedRow(id: $0.offset, change: $0.element) }) {
+                    TableColumn("File") { Text($0.change.file).lineLimit(1).truncationMode(.middle) }
                         .width(min: 120, ideal: 180)
-                    TableColumn("Field") { Text($0.field).foregroundStyle(.secondary) }
+                    TableColumn("Field") { Text($0.change.field).foregroundStyle(.secondary) }
                         .width(min: 60, ideal: 80, max: 120)
-                    TableColumn("Before") { Text($0.old.isEmpty ? "—" : $0.old).foregroundStyle(.secondary).strikethrough(!$0.old.isEmpty) }
+                    TableColumn("Before") { Text($0.change.old.isEmpty ? "—" : $0.change.old).foregroundStyle(.secondary).strikethrough(!$0.change.old.isEmpty) }
                     TableColumn("After") { row in
-                        if let problem = row.problem {
+                        if let problem = row.change.problem {
                             Text(problem).foregroundStyle(.red)
                         } else {
-                            Text(row.new.isEmpty ? "(empty)" : row.new).foregroundStyle(.green)
+                            Text(row.change.new.isEmpty ? "(empty)" : row.change.new).foregroundStyle(.green)
                         }
                     }
                 }

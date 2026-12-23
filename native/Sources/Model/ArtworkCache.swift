@@ -46,6 +46,8 @@ final class ArtworkCache {
 
     private init() {
         images.countLimit = 400
+        // Full-size covers decode to tens of megabytes each.
+        images.totalCostLimit = 256 * 1024 * 1024
     }
 
     private func key(_ item: AudioItem, thumbnail: Bool) -> String {
@@ -84,7 +86,10 @@ final class ArtworkCache {
         inflight[key] = task
         let image = await task.value
         inflight[key] = nil
-        if let image { images.setObject(image, forKey: key as NSString) }
+        if let image {
+            let pixels = image.representations.first.map { $0.pixelsWide * $0.pixelsHigh } ?? 0
+            images.setObject(image, forKey: key as NSString, cost: pixels * 4)
+        }
         return image
     }
 

@@ -43,9 +43,9 @@ struct AudioItem: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Replaces file-derived state with a fresh read, keeping identity and source.
+    /// Replaces file-derived state with a fresh read, keeping identity, source and location. The file may have been
+    /// renamed since the read, so the location is never taken from it.
     mutating func absorb(_ fresh: AudioItem) {
-        url = fresh.url
         tags = fresh.tags
         diskTags = fresh.tags
         technical = fresh.technical

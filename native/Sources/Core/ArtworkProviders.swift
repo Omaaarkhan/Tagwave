@@ -108,9 +108,16 @@ protocol ArtworkProvider: Sendable {
 private func url(_ base: String, _ items: [(String, String)]) -> URL {
     var components = URLComponents(string: base)!
     components.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
-    // URLComponents leaves "+" alone, which servers read as a space.
-    components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-    return components.url!
+    return components.urlEscapingPlus
+}
+
+extension URLComponents {
+    /// URLComponents leaves "+" alone, which servers read as a space.
+    var urlEscapingPlus: URL {
+        var copy = self
+        copy.percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return copy.url!
+    }
 }
 
 private func https(_ string: String?) -> URL? {

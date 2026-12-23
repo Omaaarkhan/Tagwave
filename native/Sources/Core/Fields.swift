@@ -22,11 +22,24 @@ let secondaryFields = ["composer", "comment", "bpm", "grouping", "copyright", "p
 /// Fields offered in tool sheets (replace, case conversion, tag to tag).
 let editableTextFields = ["title", "artist", "album", "album_artist", "genre", "composer", "comment", "grouping", "publisher", "copyright"]
 
+/// Formats ffmpeg can read but has no way to write.
+let readOnlyExtensions: Set<String> = ["dsf", "mpc"]
+
+/// ID3v2 picture types by number, with the names ffmpeg uses for them.
+let ffmpegCoverTypes = [
+    "Other", "32x32 pixels 'file icon'", "Other file icon", "Cover (front)", "Cover (back)",
+    "Leaflet page", "Media (e.g. label side of CD)", "Lead artist/lead performer/soloist", "Artist/performer",
+    "Conductor", "Band/Orchestra", "Composer", "Lyricist/text writer", "Recording Location", "During recording",
+    "During performance", "Movie/video screen capture", "A bright coloured fish", "Illustration",
+    "Band/artist logotype", "Publisher/Studio logotype"
+]
+
+/// The same types with names for menus.
 let coverTypeNames = [
     "Other", "32x32 pixels file icon", "Other file icon", "Cover (front)", "Cover (back)",
     "Leaflet page", "Media", "Lead artist", "Artist", "Conductor", "Band", "Composer",
     "Lyricist", "Recording location", "During recording", "During performance",
-    "Movie/video screen capture", "Illustration", "Band/artist logotype", "Publisher/studio logotype"
+    "Movie/video screen capture", "A bright coloured fish", "Illustration", "Band/artist logotype", "Publisher/studio logotype"
 ]
 
 func displayName(_ field: String) -> String {
@@ -34,6 +47,10 @@ func displayName(_ field: String) -> String {
     case "album_artist": return "Album artist"
     case "date": return "Year"
     case "track": return "Track"
+    case "track.number": return "Track number"
+    case "track.total": return "Total tracks"
+    case "disc.number": return "Disc number"
+    case "disc.total": return "Total discs"
     case "disc": return "Disc"
     case "bpm": return "BPM"
     case "encoded_by": return "Encoded by"
@@ -57,8 +74,16 @@ func normalizeKey(_ key: String) -> String {
     case "description", "comments": return "comment"
     case "encodedby": return "encoded_by"
     case "tbpm": return "bpm"
+    case "tit1", "contentgroup": return "grouping"
     default: return collapsed
     }
+}
+
+/// The field a tag read from a file belongs to. Unlike in text the user types, "description" isn't taken to mean
+/// the comment, because podcasts and audiobooks have both.
+func fieldName(forTag key: String) -> String {
+    let isDescription = key.trimmingCharacters(in: .whitespaces).lowercased() == "description"
+    return isDescription ? "description" : normalizeKey(key)
 }
 
 /// Splits "3/12" into ("3", "12"). Either side may be empty.

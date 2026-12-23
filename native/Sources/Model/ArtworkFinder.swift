@@ -30,6 +30,8 @@ final class ArtworkFinder {
     @ObservationIgnored private var found: [ArtworkCandidate] = []
     @ObservationIgnored private var fullImages: [String: Data] = [:]
     @ObservationIgnored private var selectedTask: Task<Void, Never>?
+    /// Bumped by every search, so results from an earlier one are ignored.
+    @ObservationIgnored private var searchNumber = 0
     @ObservationIgnored let http: ArtworkHTTP
 
     init(query: ArtworkQuery, http: ArtworkHTTP = LiveArtworkHTTP()) {
@@ -49,17 +51,21 @@ final class ArtworkFinder {
     /// Runs every available source. Returns once results, sizes and thumbnails are all in,
     /// but updates `candidates` as each source answers.
     func search() async {
+        searchNumber += 1
+        let number = searchNumber
         found = []
         candidates = []
         thumbnails = [:]
         selectedID = nil
         guard !query.isEmpty else {
             sources = []
+            isSearching = false
             return
         }
         isSearching = true
-        let lastFMKey = Keychain.lastFMKey
-        let discogsToken = Keychain.read()
+        let lastFMKey = await Keychain.load(service: Keychain.lastFMService, account: Keychain.lastFMAccount)
+        let discogsToken = await Keychain.load()
+        guard number == searchNumber else { return }
         let providers = ArtworkSearch.providers(lastFMKey: lastFMKey, discogsToken: discogsToken)
         sources = ArtworkSourceKind.allCases.map { kind in
             if kind == .lastFM && (lastFMKey ?? "").isEmpty { return (kind, .needsKey("Add a Last.fm API key in Settings")) }
@@ -70,16 +76,16 @@ final class ArtworkFinder {
         let http = self.http
         var followUps: [Task<Void, Never>] = []
         for await result in ArtworkSearch.run(query, providers: providers, http: http) {
-            guard query == self.query else { return }
+            guard number == searchNumber else { return }
             setState(result.source, result.error.map { .failed($0) } ?? .found(result.candidates.count))
             let known = Set(found.map(\.id))
             let fresh = result.candidates.filter { !known.contains($0.id) }
             found += fresh
             rerank()
-            followUps.append(Task { await self.complete(fresh) })
+            followUps.append(Task { await self.complete(fresh, number: number) })
         }
         for task in followUps { await task.value }
-        isSearching = false
+        if number == searchNumber { isSearching = false }
     }
 
     private func setState(_ kind: ArtworkSourceKind, _ state: SourceState) {
@@ -87,7 +93,7 @@ final class ArtworkFinder {
     }
 
     /// Fills in pixel sizes and thumbnails (with their perceptual hashes) for new candidates.
-    private func complete(_ fresh: [ArtworkCandidate]) async {
+    private func complete(_ fresh: [ArtworkCandidate], number: Int) async {
         let http = self.http
         async let probed = ArtworkSearch.probeSizes(fresh, http: http)
         await withTaskGroup(of: (String, Data?).self) { group in
@@ -95,13 +101,15 @@ final class ArtworkFinder {
                 group.addTask { (candidate.id, try? await http.get(candidate.thumbnailURL, headers: [:])) }
             }
             for await (id, data) in group {
-                guard let data, let image = NSImage(data: data) else { continue }
+                guard number == searchNumber, let data, let image = NSImage(data: data) else { continue }
                 thumbnails[id] = image
                 let hash = await Task.detached(priority: .utility) { averageHash(data) }.value
                 if let hash, let index = found.firstIndex(where: { $0.id == id }) { found[index].perceptualHash = hash }
             }
         }
-        for candidate in await probed {
+        let sized = await probed
+        guard number == searchNumber else { return }
+        for candidate in sized {
             if let index = found.firstIndex(where: { $0.id == candidate.id }) {
                 found[index].width = candidate.width
                 found[index].height = candidate.height

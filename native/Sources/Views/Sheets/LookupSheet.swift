@@ -12,6 +12,8 @@ struct LookupSheet: View {
     @State private var album = ""
     @State private var results: [ReleaseSummary] = []
     @State private var selectedResult: ReleaseSummary.ID?
+    /// Bumped by every search, so a slow answer can't replace the results of a newer one.
+    @State private var searchNumber = 0
     @State private var searching = false
     @State private var loadingRelease = false
     @State private var errorText: String?
@@ -38,6 +40,7 @@ struct LookupSheet: View {
         }
         .frame(width: 820, height: 600)
         .onAppear(perform: prefill)
+        .onChange(of: source) { _, _ in search() }
     }
 
     // MARK: Search
@@ -58,6 +61,7 @@ struct LookupSheet: View {
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 TextField("Artist", text: $artist).textFieldStyle(.roundedBorder)
+                    .onSubmit(search)
                 TextField("Album", text: $album).textFieldStyle(.roundedBorder)
                     .onSubmit(search)
                 Button("Search", action: search)
@@ -66,7 +70,7 @@ struct LookupSheet: View {
             }
             if let errorText {
                 Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
-                if source == .discogs && Keychain.read() == nil {
+                if source == .discogs && !Keychain.hasValue() {
                     SettingsLink { Text("Open Settings…") }
                 }
             }
@@ -110,30 +114,39 @@ struct LookupSheet: View {
     }
 
     private func search() {
+        guard !artist.isEmpty || !album.isEmpty else { return }
+        searchNumber += 1
+        let number = searchNumber
         errorText = nil
         searching = true
         results = []
-        let token = source == .discogs ? Keychain.read() : nil
+        selectedResult = nil
         let (source, artist, album) = (source, artist, album)
         Task {
+            var found: [ReleaseSummary] = []
+            var problem: String?
             do {
-                results = try await OnlineLookup.search(source, artist: artist, album: album, token: token)
-                selectedResult = results.first?.id
-                if results.isEmpty { errorText = "No releases found." }
+                let token = source == .discogs ? await Keychain.load() : nil
+                found = try await OnlineLookup.search(source, artist: artist, album: album, token: token)
+                if found.isEmpty { problem = "No releases found." }
             } catch {
-                errorText = error.localizedDescription
+                problem = error.localizedDescription
             }
+            guard number == searchNumber else { return }
+            results = found
+            selectedResult = found.first?.id
+            errorText = problem
             searching = false
         }
     }
 
     private func openRelease(_ id: ReleaseSummary.ID) {
-        guard let summary = results.first(where: { $0.id == id }) else { return }
+        guard !loadingRelease, let summary = results.first(where: { $0.id == id }) else { return }
         loadingRelease = true
         errorText = nil
-        let token = summary.source == .discogs ? Keychain.read() : nil
         Task {
             do {
+                let token = summary.source == .discogs ? await Keychain.load() : nil
                 let release = try await OnlineLookup.release(summary, token: token)
                 let matches = matchFilesToTracks(files: files, tracks: release.tracks)
                 var newAssignments: [UUID: Int?] = [:]
@@ -203,7 +216,7 @@ struct LookupSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(release.summary.title).font(.headline)
-                    Text([release.albumArtist, String(release.date.prefix(4)), release.label, "\(release.tracks.count) tracks", release.summary.source.rawValue]
+                    Text([release.albumArtist, String(release.date.prefix(4)), release.label, trackCountText(release.tracks.count), release.summary.source.rawValue]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -216,7 +229,7 @@ struct LookupSheet: View {
 
             List {
                 if !albumLevel.isEmpty {
-                    Section("Album fields (all \(fileList.count) files)") {
+                    Section(fileList.count == 1 ? "Album fields" : "Album fields (all \(fileList.count) files)") {
                         ForEach(albumLevel) { change in changeToggle(change) }
                     }
                 }
@@ -257,7 +270,8 @@ struct LookupSheet: View {
             Divider()
             HStack {
                 if release.coverURL != nil {
-                    Toggle("Also embed the release artwork (writes files now)", isOn: $embedArtwork)
+                    Toggle(files.allSatisfy(\.hasCover) ? "Also replace the artwork with the release's (writes files now)"
+                           : "Also add the release artwork to files without any (writes files now)", isOn: $embedArtwork)
                         .toggleStyle(.checkbox)
                 }
                 Spacer()
@@ -312,12 +326,13 @@ struct LookupSheet: View {
             if !fileChanges.isEmpty { changes[file.id] = fileChanges }
         }
         model.applyChanges("Apply \(release.summary.source.rawValue) Match", changes)
-        model.appendLog("Matched \(changes.count) files to \(release.summary.title) (\(release.summary.source.rawValue))")
+        model.appendLog("Matched \(fileCount(changes.count)) to \(release.summary.title) (\(release.summary.source.rawValue))")
         if embedArtwork, let url = release.coverURL {
-            let token = release.summary.source == .discogs ? Keychain.read() : nil
-            let targets = files.map(\.id)
+            let missing = files.filter { !$0.hasCover }
+            let targets = (missing.isEmpty ? files : missing).map(\.id)
             Task {
                 do {
+                    let token = release.summary.source == .discogs ? await Keychain.load() : nil
                     let data = try await OnlineLookup.fetchData(url, token: token)
                     model.embedArtwork(data, ids: targets)
                 } catch {

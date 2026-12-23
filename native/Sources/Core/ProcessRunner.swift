@@ -67,7 +67,7 @@ enum ProcessRunner {
     static func check(_ executable: String, _ arguments: [String]) throws -> Data {
         let output = try run(executable, arguments)
         guard output.status == 0 else {
-            let message = String(decoding: output.stderr.isEmpty ? output.stdout : output.stderr, as: UTF8.self)
+            let message = String(decoding: output.stderr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw ToolError.processFailed(message.isEmpty ? "\((executable as NSString).lastPathComponent) exited with status \(output.status)" : message)
         }
         return output.stdout

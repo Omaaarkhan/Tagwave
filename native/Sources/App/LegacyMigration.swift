@@ -19,7 +19,7 @@ enum LegacyMigration {
 
         // Discogs token: copy into the new Keychain item, then delete the old one.
         let oldService = "\(oldName) Discogs token"
-        if Keychain.read() == nil, let token = Keychain.read(service: oldService), !token.isEmpty,
+        if !Keychain.hasValue(), let token = Keychain.read(service: oldService), !token.isEmpty,
            Keychain.write(token) {
             Keychain.write("", service: oldService)
         }
