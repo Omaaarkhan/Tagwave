@@ -4,6 +4,8 @@ All notable changes to Tagwave are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
 ### Fixed
 
 - Crash when searching, filtering or sorting the file list, or removing files from it.
@@ -59,5 +61,6 @@ The first public release: a native SwiftUI rewrite of the earlier TagForge proto
 - Double-clicking empty title bar space follows the system "Double-click a window's title bar" setting.
 - Settings for patterns, ffmpeg paths, artwork size, and Last.fm and Discogs keys (stored in the Keychain).
 
-[Unreleased]: https://github.com/Omaaarkhan/Tagwave/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Omaaarkhan/Tagwave/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Omaaarkhan/Tagwave/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Omaaarkhan/Tagwave/releases/tag/v1.0.0
